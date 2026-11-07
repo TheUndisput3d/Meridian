@@ -1,0 +1,51 @@
+"""Application settings, loaded from the environment (and an optional .env file)."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+Environment = Literal["development", "test", "demo", "production"]
+
+# Deliberately public: only accepted in development/test, rejected by the validator below.
+_DEV_SECRET = "dev-only-insecure-secret-change-me-0000000000"  # noqa: S105
+
+
+class Settings(BaseSettings):
+    """All runtime configuration. Every field maps to an upper-case environment variable."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", case_sensitive=False
+    )
+
+    environment: Environment = "development"
+    log_level: str = "INFO"
+    log_json: bool = False
+
+    database_url: SecretStr = SecretStr("postgresql+asyncpg://meridian:meridian@localhost:5432/meridian")
+    database_pool_size: int = Field(default=5, ge=1, le=50)
+
+    # Signs session cookies, CSRF tokens and approval tokens. Must be long and random outside dev/test.
+    secret_key: SecretStr = SecretStr(_DEV_SECRET)
+
+    public_base_url: str = "http://localhost:8080"
+
+    @model_validator(mode="after")
+    def _require_real_secret_outside_dev(self) -> Settings:
+        secret = self.secret_key.get_secret_value()
+        weak = secret == _DEV_SECRET or len(secret) < 32
+        if self.environment in {"production", "demo"} and weak:
+            raise ValueError("SECRET_KEY must be set to a random value of at least 32 characters")
+        return self
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

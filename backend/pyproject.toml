@@ -4,7 +4,13 @@ version = "0.1.0"
 description = "Self-hosted multi-agent personal assistant: Gmail, Calendar, Contacts, Tasks and docs via MCP servers."
 license = "MIT"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "asyncpg>=0.30",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "structlog>=24.4",
+]
 
 [dependency-groups]
 dev = [
