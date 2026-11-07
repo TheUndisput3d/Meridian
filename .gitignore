@@ -1,0 +1,38 @@
+# Secrets and local configuration — never commit
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+credentials*
+client_secret*.json
+token*.json
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node / frontend
+node_modules/
+dist/
+frontend/test-results/
+frontend/playwright-report/
+*.tsbuildinfo
+
+# Runtime data
+data/
+*.log
+evals/out/
+backend/src/meridian/evals/out/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
