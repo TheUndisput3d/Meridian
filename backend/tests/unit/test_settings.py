@@ -4,7 +4,8 @@ from pydantic import SecretStr, ValidationError
 from meridian.settings import Settings
 
 
-def test_defaults_are_safe_for_development() -> None:
+def test_defaults_are_safe_for_development(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ENVIRONMENT", raising=False)
     settings = Settings(_env_file=None)
     assert settings.environment == "development"
     assert not settings.is_production
