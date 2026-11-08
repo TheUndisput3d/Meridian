@@ -48,3 +48,33 @@ async def database(migrated_url: str) -> AsyncIterator:
     db = Database(migrated_url, pool_size=2)
     yield db
     await db.dispose()
+
+
+@pytest.fixture
+async def clean_database(database):
+    """A migrated database with all application rows removed before the test."""
+    from sqlalchemy import text
+
+    async with database.session() as session:
+        await session.execute(text("TRUNCATE users, sessions RESTART IDENTITY CASCADE"))
+    return database
+
+
+@pytest.fixture
+async def client(clean_database):
+    """An HTTP client for the API, backed by the test database."""
+    import httpx
+    from pydantic import SecretStr
+
+    from meridian.auth.routes import login_limiter
+    from meridian.main import create_app
+    from meridian.settings import Settings
+
+    settings = Settings(_env_file=None, environment="test", secret_key=SecretStr("t" * 48))
+    app = create_app(settings, database=clean_database)
+    login_limiter._hits.clear()
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as http,
+    ):
+        yield http
