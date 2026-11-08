@@ -1,1 +1,145 @@
 @import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/*
+ * Meridian design tokens.
+ * Neutral zinc surfaces, one indigo accent, amber reserved for "paid", semantic status colours.
+ * Dark is the default theme; `.light` on <html> switches every token.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root,
+.dark {
+  --background: oklch(0.16 0.004 286);
+  --surface: oklch(0.195 0.005 286);
+  --surface-raised: oklch(0.23 0.006 286);
+  --foreground: oklch(0.96 0.003 286);
+  --muted: oklch(0.26 0.006 286);
+  --muted-foreground: oklch(0.7 0.012 286);
+  --border: oklch(0.3 0.007 286);
+  --ring: oklch(0.62 0.19 277);
+  --primary: oklch(0.585 0.21 277);
+  --primary-hover: oklch(0.54 0.21 277);
+  --primary-foreground: oklch(0.99 0 0);
+  --primary-soft: oklch(0.585 0.21 277 / 0.14);
+  --success: oklch(0.72 0.17 152);
+  --success-soft: oklch(0.72 0.17 152 / 0.14);
+  --warning: oklch(0.8 0.15 75);
+  --warning-soft: oklch(0.8 0.15 75 / 0.14);
+  --danger: oklch(0.64 0.21 25);
+  --danger-soft: oklch(0.64 0.21 25 / 0.14);
+  --paid: oklch(0.8 0.15 75);
+  color-scheme: dark;
+}
+
+.light {
+  --background: oklch(0.99 0.002 286);
+  --surface: oklch(1 0 0);
+  --surface-raised: oklch(0.975 0.003 286);
+  --foreground: oklch(0.2 0.01 286);
+  --muted: oklch(0.955 0.004 286);
+  --muted-foreground: oklch(0.47 0.014 286);
+  --border: oklch(0.91 0.005 286);
+  --ring: oklch(0.55 0.2 277);
+  --primary: oklch(0.51 0.22 277);
+  --primary-hover: oklch(0.46 0.22 277);
+  --primary-foreground: oklch(0.99 0 0);
+  --primary-soft: oklch(0.51 0.22 277 / 0.1);
+  --success: oklch(0.55 0.15 152);
+  --success-soft: oklch(0.55 0.15 152 / 0.1);
+  --warning: oklch(0.62 0.14 70);
+  --warning-soft: oklch(0.62 0.14 70 / 0.12);
+  --danger: oklch(0.55 0.21 25);
+  --danger-soft: oklch(0.55 0.21 25 / 0.1);
+  --paid: oklch(0.62 0.14 70);
+  color-scheme: light;
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-paid: var(--paid);
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-rise: rise 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: var(--color-primary-soft);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      /* biome-ignore lint/complexity/noImportantStyles: reduced motion must override every component */
+      animation-duration: 1ms !important;
+      /* biome-ignore lint/complexity/noImportantStyles: reduced motion must override every component */
+      transition-duration: 1ms !important;
+    }
+  }
+}
