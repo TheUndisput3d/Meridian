@@ -1,0 +1,59 @@
+name: meridian
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: infra/Dockerfile.backend
+  image: meridian-backend:local
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+asyncpg://meridian:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/meridian
+  restart: unless-stopped
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: meridian
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: meridian
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meridian -d meridian"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 384m
+    restart: unless-stopped
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    mem_limit: 512m
+
+  web:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.web
+    image: meridian-web:local
+    ports:
+      - "${MERIDIAN_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    mem_limit: 64m
+    restart: unless-stopped
+
+volumes:
+  pgdata:

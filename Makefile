@@ -1,0 +1,58 @@
+.DEFAULT_GOAL := help
+SHELL := /bin/bash
+COMPOSE := docker compose
+NODE := scripts/node.sh
+UV := cd backend && uv run
+
+.PHONY: help env up down logs ps build test test-unit test-backend test-web lint format types check clean
+
+help: ## Show this help
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+
+env: ## Create .env from .env.example with freshly generated secrets (never overwrites)
+	@if [ -f .env ]; then echo ".env already exists; leaving it alone"; exit 0; fi; \
+	secret=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))'); \
+	pgpass=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))'); \
+	sed -e "s|^SECRET_KEY=.*|SECRET_KEY=$$secret|" -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$$pgpass|" .env.example > .env; \
+	chmod 600 .env; echo "Wrote .env with generated secrets"
+
+up: env ## Build and start the stack at http://localhost:8080
+	$(COMPOSE) up -d --build --wait
+	@echo "Meridian is running at http://localhost:$${MERIDIAN_PORT:-8080}"
+
+down: ## Stop the stack (data is kept)
+	$(COMPOSE) down
+
+logs: ## Follow logs
+	$(COMPOSE) logs -f --tail=100
+
+ps: ## Show service status
+	$(COMPOSE) ps
+
+test: test-backend test-web ## Run all tests
+
+test-unit: ## Backend unit tests only (no Docker needed)
+	$(UV) pytest -q tests/unit
+
+test-backend: ## Backend unit + integration tests (integration needs Docker)
+	$(UV) pytest -q
+
+test-web: ## Frontend tests
+	$(NODE) npm test
+
+lint: ## Lint backend and frontend
+	$(UV) ruff check . && $(UV) ruff format --check .
+	$(NODE) npx biome check .
+
+format: ## Auto-format backend and frontend
+	$(UV) ruff check --fix . && $(UV) ruff format .
+	$(NODE) npx biome check --write .
+
+types: ## Type-check backend and frontend
+	$(UV) mypy src
+	$(NODE) npm run typecheck
+
+check: lint types test ## Everything CI runs
+
+clean: ## Remove local build artifacts
+	rm -rf frontend/dist backend/.pytest_cache backend/.ruff_cache backend/.mypy_cache
