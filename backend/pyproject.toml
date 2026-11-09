@@ -6,12 +6,16 @@ license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.14",
+    "anthropic>=0.80",
     "argon2-cffi>=23.1",
     "asyncpg>=0.30",
     "email-validator>=2.2",
     "fastapi>=0.115",
+    "langgraph>=0.6",
+    "openai>=2.0",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
+    "pyyaml>=6.0",
     "sqlalchemy[asyncio]>=2.0.36",
     "structlog>=24.4",
     "uvicorn[standard]>=0.32",
