@@ -1,0 +1,83 @@
+"""A specialist agent's tool-use loop."""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass
+
+from meridian.agents.context import RunContext
+from meridian.agents.specs import AgentSpec, prompt
+from meridian.llm.types import ChatRequest, Message, ToolResult
+
+
+@dataclass(frozen=True)
+class SpecialistReport:
+    agent: str
+    text: str
+    ok: bool
+    steps: int
+
+
+def _preview(arguments: dict) -> str:
+    text = json.dumps(arguments, ensure_ascii=False)
+    return text if len(text) <= 160 else text[:157] + "..."
+
+
+async def run_specialist(ctx: RunContext, spec: AgentSpec, goal: str, *, call_id: str) -> SpecialistReport:
+    started = time.perf_counter()
+    await ctx.recorder.emit("agent.started", {"agent": spec.name, "goal": goal, "call_id": call_id})
+    tools = await ctx.tools.tools_for(spec.name)
+    capabilities = ctx.gateway.model_for("specialist").capabilities
+    system = prompt("specialist").format(title=spec.title, description=spec.description)
+    messages = [Message.user(f"Current time: {ctx.now.isoformat()} ({ctx.timezone}).\n\nGoal: {goal}")]
+    steps = 0
+    text = ""
+    ok = True
+    while True:
+        steps += 1
+        response = await ctx.call_model(
+            spec.name,
+            "specialist",
+            ChatRequest(
+                model="",
+                system=system,
+                messages=messages,
+                tools=tools,
+                max_tokens=ctx.limits.specialist_max_tokens,
+                web_search=spec.native_web_search and capabilities.web_search,
+            ),
+        )
+        messages.append(response.message)
+        text = response.text
+        if response.stop_reason == "refusal":
+            text, ok = "The model declined this request.", False
+            break
+        if not response.tool_calls:
+            break
+        if steps >= ctx.limits.specialist_steps:
+            text, ok = f"Stopped after {steps} steps without finishing. Last notes: {text}".strip(), False
+            break
+        results = []
+        for call in response.tool_calls:
+            await ctx.recorder.emit(
+                "agent.tool", {"agent": spec.name, "tool": call.name, "arguments": _preview(call.arguments)}
+            )
+            outcome = await ctx.tools.call(spec.name, call.name, call.arguments)
+            content = outcome.content[: ctx.limits.tool_result_chars]
+            results.append(ToolResult(call.id, content, outcome.is_error))
+        messages.append(Message(role="user", tool_results=results))
+
+    duration = int((time.perf_counter() - started) * 1000)
+    await ctx.recorder.emit(
+        "agent.finished",
+        {
+            "agent": spec.name,
+            "call_id": call_id,
+            "ok": ok,
+            "summary": text[:400],
+            "steps": steps,
+            "ms": duration,
+        },
+    )
+    return SpecialistReport(spec.name, text, ok, steps)

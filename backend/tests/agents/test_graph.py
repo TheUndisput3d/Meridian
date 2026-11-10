@@ -1,0 +1,313 @@
+"""Agent graph tests: a scripted model and in-memory tools, no network."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from meridian.agents.context import RunContext
+from meridian.agents.graph import opening_messages, run_graph
+from meridian.agents.limits import Limits
+from meridian.agents.tools import NoTools, StaticToolBox
+from meridian.llm.adapters.fake import ScriptedLLM, Step
+from meridian.llm.catalog import default_config_dir, load_catalog
+from meridian.llm.gateway import Gateway
+from meridian.llm.types import ChatRequest, ToolSpec
+
+KEYS = {"ANTHROPIC_API_KEY": "k"}
+CATALOG = load_catalog(default_config_dir(), KEYS)
+NOW = datetime(2026, 12, 10, 9, 30, tzinfo=UTC)
+LIST_EVENTS = ToolSpec(
+    "calendar__list_events",
+    "List events on a day.",
+    {
+        "type": "object",
+        "properties": {"day": {"type": "string"}},
+        "required": ["day"],
+        "additionalProperties": False,
+    },
+)
+SEARCH_MAIL = ToolSpec(
+    "gmail__search_messages", "Search mail.", {"type": "object", "properties": {"q": {"type": "string"}}}
+)
+
+
+class Recorder:
+    def __init__(self) -> None:
+        self.events: list[tuple[str, dict[str, Any]]] = []
+        self.answer = ""
+
+    async def emit(self, type_: str, data: dict[str, Any] | None = None) -> None:
+        self.events.append((type_, data or {}))
+        if type_ == "answer.reset":
+            self.answer = ""
+
+    async def text(self, delta: str, *, stream: str = "answer") -> None:
+        self.answer += delta
+
+    async def flush(self) -> None:
+        pass
+
+    def types(self) -> list[str]:
+        return [t for t, _ in self.events]
+
+
+def make_ctx(fake: ScriptedLLM, mode: str, provider: str, tools=None, limits: Limits | None = None):
+    gateway = Gateway(CATALOG, CATALOG.mode(mode), env=KEYS, allow_paid=True, adapters={provider: fake})
+    recorder = Recorder()
+    ctx = RunContext(gateway, recorder, tools or NoTools(), limits or Limits(), NOW)
+    return ctx, recorder
+
+
+def toolbox(log: list[str] | None = None, delay: float = 0) -> StaticToolBox:
+    async def list_events(args):
+        if log is not None:
+            log.append("calendar-start")
+        await asyncio.sleep(delay)
+        if log is not None:
+            log.append("calendar-end")
+        return '[{"title": "Standup", "start": "2026-12-11T09:00:00Z"}]'
+
+    async def search(args):
+        if log is not None:
+            log.append("mail-start")
+        await asyncio.sleep(delay)
+        if log is not None:
+            log.append("mail-end")
+        return '[{"from": "dana@acme.com", "subject": "Contract"}]'
+
+    return StaticToolBox({"calendar": [(LIST_EVENTS, list_events)], "mail": [(SEARCH_MAIL, search)]})
+
+
+async def run(ctx, mode: str, text: str) -> str:
+    return await run_graph(ctx, CATALOG.mode(mode).strategy, opening_messages(ctx, [], text))
+
+
+# ----------------------------------------------------------------------------------- agentic
+
+
+async def test_agentic_answers_directly_when_no_delegation_is_needed() -> None:
+    fake = ScriptedLLM([Step(text="Hello! How can I help?")])
+    ctx, rec = make_ctx(fake, "claude-balanced", "anthropic")
+    assert await run(ctx, "claude-balanced", "hi") == "Hello! How can I help?"
+    assert rec.answer == "Hello! How can I help?"
+    # No integrations connected: only the Research agent (provider web search) is offered.
+    assert [t.name for t in fake.requests[0].tools] == ["delegate_to_research"]
+    assert "2026-12-10T09:30:00+00:00" in fake.requests[0].messages[-1].text
+
+
+async def test_agentic_delegates_in_parallel_and_merges_reports() -> None:
+    order: list[str] = []
+
+    def orchestrator_first(req: ChatRequest) -> Step:
+        names = {t.name for t in req.tools}
+        assert names == {"delegate_to_calendar", "delegate_to_mail", "delegate_to_research"}
+        assert all(t.input_schema["additionalProperties"] is False for t in req.tools)
+        return Step(
+            text="Checking your calendar and inbox.",
+            tool_calls=[
+                ("delegate_to_calendar", {"goal": "List events on 2026-12-11"}),
+                ("delegate_to_mail", {"goal": "Find unread mail from Dana"}),
+            ],
+        )
+
+    def specialist(agent_tool: str, args: dict) -> Any:
+        def step(req: ChatRequest) -> Step:
+            return Step(tool_calls=[(agent_tool, args)])
+
+        return step
+
+    def report(text: str) -> Any:
+        return lambda req: Step(text=text)
+
+    def orchestrator_final(req: ChatRequest) -> Step:
+        results = req.messages[-1].tool_results
+        assert len(results) == 2
+        assert all("<specialist_report" in r.content for r in results)
+        return Step(text="Tomorrow: Standup at 9. Dana emailed about the contract.")
+
+    # Calls interleave across the two parallel specialists, so dispatch on the agent's prompt.
+    def by_agent(req: ChatRequest) -> Step:
+        if "Calendar agent" in req.system:
+            return (
+                specialist("calendar__list_events", {"day": "2026-12-11"})
+                if not req.messages[-1].tool_results
+                else report("Standup 09:00 UTC")
+            )(req)
+        return (
+            specialist("gmail__search_messages", {"q": "from:dana"})
+            if not req.messages[-1].tool_results
+            else report("Dana: Contract")
+        )(req)
+
+    fake = ScriptedLLM([orchestrator_first, by_agent, by_agent, by_agent, by_agent, orchestrator_final])
+    tools = toolbox(order, delay=0.05)
+    ctx, rec = make_ctx(fake, "claude-balanced", "anthropic", tools)
+    answer = await run(ctx, "claude-balanced", "What's tomorrow look like and did Dana email?")
+
+    assert answer == "Tomorrow: Standup at 9. Dana emailed about the contract."
+    assert rec.answer == answer  # the preamble was reset before the final answer
+    assert ("answer.reset", {"note": "Checking your calendar and inbox."}) in rec.events
+    # Both specialists started before either finished: they ran in parallel.
+    assert order.index("mail-start") < order.index("calendar-end")
+    assert order.index("calendar-start") < order.index("mail-end")
+    assert rec.types().count("agent.started") == 2
+    assert rec.types().count("agent.finished") == 2
+    assert {c[1] for c in tools.calls} == {"calendar__list_events", "gmail__search_messages"}
+    # Specialists use the specialist model; the orchestrator the orchestrator model.
+    models = {(r.system.split(".")[0][:40], r.model) for r in fake.requests}
+    assert any(m == "claude-haiku-5-5" for _, m in models)
+    assert ctx.agents_used["orchestrator"]["model"] == "Claude Sonnet 5.5"
+    assert ctx.agents_used["calendar"]["model"] == "Claude Haiku 5.5"
+
+
+async def test_specialist_tool_errors_are_returned_to_the_model() -> None:
+    async def broken(args):
+        raise RuntimeError("calendar API down")
+
+    tools = StaticToolBox({"calendar": [(LIST_EVENTS, broken)]})
+
+    def specialist(req: ChatRequest) -> Step:
+        results = req.messages[-1].tool_results
+        if not results:
+            return Step(tool_calls=[("calendar__list_events", {"day": "2026-12-11"})])
+        assert results[0].is_error
+        assert "calendar API down" in results[0].content
+        return Step(text="The calendar is unavailable right now.")
+
+    fake = ScriptedLLM(
+        [
+            Step(tool_calls=[("delegate_to_calendar", {"goal": "events tomorrow"})]),
+            specialist,
+            specialist,
+            Step(text="I couldn't reach your calendar."),
+        ]
+    )
+    ctx, _ = make_ctx(fake, "claude-balanced", "anthropic", tools)
+    assert await run(ctx, "claude-balanced", "tomorrow?") == "I couldn't reach your calendar."
+
+
+async def test_specialist_step_limit_is_enforced() -> None:
+    loop_forever = lambda req: Step(tool_calls=[("calendar__list_events", {"day": "x"})])  # noqa: E731
+    fake = ScriptedLLM(
+        [Step(tool_calls=[("delegate_to_calendar", {"goal": "g"})])]
+        + [loop_forever] * 3
+        + [Step(text="done")]
+    )
+    ctx, rec = make_ctx(fake, "claude-balanced", "anthropic", toolbox(), Limits(specialist_steps=3))
+    assert await run(ctx, "claude-balanced", "x") == "done"
+    finished = next(d for t, d in rec.events if t == "agent.finished")
+    assert finished["ok"] is False
+    assert finished["steps"] == 3
+
+
+async def test_orchestrator_turn_limit_forces_a_final_answer() -> None:
+    delegate = Step(tool_calls=[("delegate_to_calendar", {"goal": "g"})])
+    fake = ScriptedLLM(
+        [
+            delegate,
+            Step(text="r1"),
+            delegate,
+            Step(text="r2"),
+            lambda req: Step(text=f"tools={len(req.tools)}"),
+        ]
+    )
+    ctx, _ = make_ctx(fake, "claude-balanced", "anthropic", toolbox(), Limits(orchestrator_turns=3))
+    assert await run(ctx, "claude-balanced", "x") == "tools=0"
+
+
+async def test_delegations_per_turn_are_capped() -> None:
+    calls = [("delegate_to_calendar", {"goal": f"g{i}"}) for i in range(6)]
+    fake = ScriptedLLM([Step(tool_calls=calls)] + [Step(text="r")] * 2 + [Step(text="final")])
+    ctx, rec = make_ctx(fake, "claude-balanced", "anthropic", toolbox(), Limits(delegations_per_turn=2))
+    assert await run(ctx, "claude-balanced", "x") == "final"
+    assert rec.types().count("agent.started") == 2
+
+
+# ----------------------------------------------------------------------------------- scaffolded
+
+
+async def test_scaffolded_without_integrations_skips_planning() -> None:
+    fake = ScriptedLLM([Step(text="Hi there.")])
+    ctx, _ = make_ctx(fake, "open-local", "ollama")
+    assert await run(ctx, "open-local", "hello") == "Hi there."
+    assert len(fake.requests) == 1
+    assert fake.requests[0].model == "qwen3:4b-instruct-2507"
+
+
+async def test_scaffolded_plans_delegates_and_composes() -> None:
+    def plan(req: ChatRequest) -> Step:
+        name, schema = req.output_schema
+        assert name == "Plan"
+        assert schema["properties"]["steps"]["items"]["properties"]["agent"]["enum"] == ["mail", "calendar"]
+        return Step(json={"clarify": "", "steps": [{"agent": "calendar", "goal": "events on 2026-12-11"}]})
+
+    def compose(req: ChatRequest) -> Step:
+        assert "Standup 09:00" in req.messages[-1].text
+        return Step(text="You have Standup at 9.")
+
+    fake = ScriptedLLM(
+        [
+            plan,
+            Step(tool_calls=[("calendar__list_events", {"day": "2026-12-11"})]),
+            Step(text="Standup 09:00"),
+            compose,
+        ]
+    )
+    ctx, rec = make_ctx(fake, "open-local", "ollama", toolbox())
+    assert await run(ctx, "open-local", "what's tomorrow?") == "You have Standup at 9."
+    assert rec.answer == "You have Standup at 9."
+
+
+async def test_scaffolded_repairs_invalid_plan_json_once() -> None:
+    fake = ScriptedLLM([Step(text="not json"), Step(json={"clarify": "", "steps": []}), Step(text="ok")])
+    ctx, _ = make_ctx(fake, "open-local", "ollama", toolbox())
+    assert await run(ctx, "open-local", "x") == "ok"
+    assert "not valid JSON" in fake.requests[1].messages[-1].text
+
+
+async def test_scaffolded_drops_unknown_agents_and_asks_clarifying_questions() -> None:
+    fake = ScriptedLLM(
+        [Step(json={"clarify": "Which Dana do you mean?", "steps": [{"agent": "nope", "goal": "x"}]})]
+    )
+    ctx, rec = make_ctx(fake, "open-local", "ollama", toolbox())
+    assert await run(ctx, "open-local", "email Dana") == "Which Dana do you mean?"
+    assert rec.answer == "Which Dana do you mean?"
+
+
+@pytest.mark.parametrize("mode", ["claude-balanced", "open-local"])
+async def test_history_is_replayed_as_plain_text(mode: str) -> None:
+    provider = "anthropic" if mode == "claude-balanced" else "ollama"
+    fake = ScriptedLLM([Step(text="Sure.")])
+    ctx, _ = make_ctx(fake, mode, provider)
+    messages = opening_messages(ctx, [("user", "hi"), ("assistant", "hello")], "and now?")
+    await run_graph(ctx, CATALOG.mode(mode).strategy, messages)
+    sent = fake.requests[0].messages
+    assert [(m.role, m.text) for m in sent[:2]] == [("user", "hi"), ("assistant", "hello")]
+
+
+async def test_research_agent_uses_provider_web_search_in_paid_modes() -> None:
+    def research(req: ChatRequest) -> Step:
+        assert req.web_search is True
+        return Step(text="Found 3 spaces [1][2][3].")
+
+    fake = ScriptedLLM(
+        [
+            Step(tool_calls=[("delegate_to_research", {"goal": "co-working near Shoreditch"})]),
+            research,
+            Step(text="ok"),
+        ]
+    )
+    ctx, _ = make_ctx(fake, "claude-balanced", "anthropic")
+    assert await run(ctx, "claude-balanced", "find co-working") == "ok"
+
+
+async def test_research_is_not_offered_when_the_model_has_no_web_search() -> None:
+    fake = ScriptedLLM([Step(text="Hi")])
+    ctx, _ = make_ctx(fake, "open-local", "ollama")
+    from meridian.agents.graph import available_specialists
+
+    assert await available_specialists(ctx) == []
