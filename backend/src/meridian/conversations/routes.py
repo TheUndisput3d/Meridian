@@ -1,0 +1,289 @@
+"""Chat API: conversations, sending a message (which starts an agent run), and run event streams."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import AsyncIterator
+from datetime import datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, Header, Query, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, desc, select
+
+from meridian.api.deps import AppSettings, CurrentUser, DbSession
+from meridian.conversations.events import EventHub, events_after
+from meridian.conversations.models import RUN_TERMINAL, ChatMessage, Conversation, Run
+from meridian.core import jobs
+from meridian.core.errors import AppError
+from meridian.llm.catalog import get_catalog
+
+router = APIRouter(prefix="/api", tags=["chat"])
+
+AGENT_RUN_JOB = "agent.run"
+KEEPALIVE_SECONDS = 15.0
+
+
+class ModeOut(BaseModel):
+    id: str
+    label: str
+    group: str
+    description: str
+    paid: bool
+    strategy: Literal["agentic", "scaffolded"]
+    available: bool
+    unavailable_reason: str | None
+    models: dict[str, str]
+
+
+class ModesOut(BaseModel):
+    default: str | None
+    modes: list[ModeOut]
+
+
+class ConversationOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    mode_id: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class MessageOut(BaseModel):
+    id: uuid.UUID
+    role: Literal["user", "assistant"]
+    content: str
+    run_id: uuid.UUID | None
+    meta: dict[str, Any]
+    created_at: datetime
+
+
+class RunOut(BaseModel):
+    id: uuid.UUID
+    status: str
+    mode_id: str
+    error: str | None
+
+
+class ConversationDetail(ConversationOut):
+    messages: list[MessageOut]
+    active_run: RunOut | None
+
+
+class CreateConversation(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+
+
+class SendMessage(BaseModel):
+    content: str = Field(min_length=1, max_length=20_000)
+    mode_id: str | None = None
+
+
+class SendResult(BaseModel):
+    message: MessageOut
+    run: RunOut
+
+
+def _conv(c: Conversation) -> ConversationOut:
+    return ConversationOut(
+        id=c.id, title=c.title, mode_id=c.mode_id, created_at=c.created_at, updated_at=c.updated_at
+    )
+
+
+def _msg(m: ChatMessage) -> MessageOut:
+    return MessageOut.model_validate(
+        {
+            "id": m.id,
+            "role": m.role,
+            "content": m.content,
+            "run_id": m.run_id,
+            "meta": m.meta or {},
+            "created_at": m.created_at,
+        }
+    )
+
+
+def _run(r: Run) -> RunOut:
+    return RunOut(id=r.id, status=r.status, mode_id=r.mode_id, error=r.error)
+
+
+@router.get("/modes", response_model=ModesOut)
+async def list_modes(_: CurrentUser, settings: AppSettings) -> ModesOut:
+    catalog = get_catalog()
+    env = settings.provider_env()
+    try:
+        default: str | None = catalog.default_mode(env).id
+    except LookupError:
+        default = None
+    modes = [
+        ModeOut(
+            id=s.mode.id,
+            label=s.mode.label,
+            group=s.mode.group,
+            description=s.mode.description,
+            paid=s.mode.paid,
+            strategy=s.mode.strategy,
+            available=s.available,
+            unavailable_reason=s.reason,
+            models={role: b.model.label for role, b in s.mode.roles.items()},
+        )
+        for s in catalog.statuses(env)
+    ]
+    return ModesOut(default=default, modes=modes)
+
+
+@router.get("/conversations", response_model=list[ConversationOut])
+async def list_conversations(
+    _: CurrentUser, db: DbSession, limit: int = Query(50, le=200)
+) -> list[ConversationOut]:
+    rows = await db.scalars(select(Conversation).order_by(desc(Conversation.updated_at)).limit(limit))
+    return [_conv(c) for c in rows]
+
+
+@router.post("/conversations", response_model=ConversationOut, status_code=201)
+async def create_conversation(body: CreateConversation, _: CurrentUser, db: DbSession) -> ConversationOut:
+    conversation = Conversation(title=body.title or "New chat")
+    db.add(conversation)
+    await db.flush()
+    await db.refresh(conversation)
+    return _conv(conversation)
+
+
+async def _get_conversation(db: DbSession, conversation_id: uuid.UUID) -> Conversation:
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise AppError(404, "Conversation not found")
+    return conversation
+
+
+@router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
+async def get_conversation(conversation_id: uuid.UUID, _: CurrentUser, db: DbSession) -> ConversationDetail:
+    conversation = await _get_conversation(db, conversation_id)
+    messages = await db.scalars(
+        select(ChatMessage)
+        .where(ChatMessage.conversation_id == conversation_id)
+        .order_by(ChatMessage.created_at)
+    )
+    active = await db.scalar(
+        select(Run)
+        .where(Run.conversation_id == conversation_id, Run.status.in_(["queued", "running"]))
+        .order_by(desc(Run.created_at))
+        .limit(1)
+    )
+    return ConversationDetail(
+        **_conv(conversation).model_dump(),
+        messages=[_msg(m) for m in messages],
+        active_run=_run(active) if active else None,
+    )
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+async def delete_conversation(conversation_id: uuid.UUID, _: CurrentUser, db: DbSession) -> None:
+    await db.execute(delete(Conversation).where(Conversation.id == conversation_id))
+
+
+@router.post("/conversations/{conversation_id}/messages", response_model=SendResult, status_code=202)
+async def send_message(
+    conversation_id: uuid.UUID, body: SendMessage, _: CurrentUser, db: DbSession, settings: AppSettings
+) -> SendResult:
+    conversation = await _get_conversation(db, conversation_id)
+    busy = await db.scalar(
+        select(Run.id)
+        .where(Run.conversation_id == conversation_id, Run.status.in_(["queued", "running"]))
+        .limit(1)
+    )
+    if busy:
+        raise AppError(
+            409, "Still working on the previous message", "Wait for it to finish or stop it first."
+        )
+
+    catalog = get_catalog()
+    env = settings.provider_env()
+    mode_id = body.mode_id or conversation.mode_id
+    if mode_id is None:
+        try:
+            mode_id = catalog.default_mode(env).id
+        except LookupError:
+            raise AppError(503, "No model mode is available", "Configure a model provider in .env.") from None
+    if mode_id not in catalog.modes:
+        raise AppError(422, "Unknown mode", f"No mode named {mode_id!r}.")
+    status = catalog.status(catalog.mode(mode_id), env)
+    if not status.available:
+        raise AppError(422, f"{status.mode.label} is not available", status.reason)
+
+    message = ChatMessage(conversation_id=conversation_id, role="user", content=body.content.strip(), meta={})
+    db.add(message)
+    await db.flush()
+    run = Run(conversation_id=conversation_id, user_message_id=message.id, mode_id=mode_id, status="queued")
+    db.add(run)
+    await db.flush()
+    message.run_id = run.id
+    conversation.mode_id = mode_id
+    if conversation.title == "New chat":
+        conversation.title = _title_from(body.content)
+    await jobs.enqueue(db, AGENT_RUN_JOB, {"run_id": str(run.id)}, max_attempts=2)
+    await db.flush()
+    await db.refresh(message)
+    return SendResult(message=_msg(message), run=_run(run))
+
+
+def _title_from(content: str) -> str:
+    first_line = " ".join(content.strip().split())
+    return first_line if len(first_line) <= 60 else first_line[:57].rstrip() + "…"
+
+
+@router.post("/runs/{run_id}/cancel", response_model=RunOut)
+async def cancel_run(run_id: uuid.UUID, _: CurrentUser, db: DbSession) -> RunOut:
+    run = await db.get(Run, run_id)
+    if run is None:
+        raise AppError(404, "Run not found")
+    if run.status not in RUN_TERMINAL:
+        run.cancel_requested = True
+    return _run(run)
+
+
+@router.get("/runs/{run_id}/events")
+async def stream_run_events(
+    run_id: uuid.UUID,
+    request: Request,
+    _: CurrentUser,
+    db: DbSession,
+    after: int = Query(0, ge=0),
+    last_event_id: str | None = Header(default=None),
+) -> StreamingResponse:
+    if await db.get(Run, run_id) is None:
+        raise AppError(404, "Run not found")
+    cursor = max(after, int(last_event_id) if last_event_id and last_event_id.isdigit() else 0)
+    database = request.app.state.database
+    hub: EventHub = request.app.state.event_hub
+
+    async def generate() -> AsyncIterator[str]:
+        nonlocal cursor
+        yield "retry: 2000\n\n"
+        while True:
+            events = await events_after(database, run_id, cursor)
+            for event in events:
+                cursor = event.seq
+                yield f"id: {event.seq}\nevent: {event.type}\ndata: {json.dumps(event.data)}\n\n"
+                if event.type in ("run.finished", "run.failed", "run.cancelled"):
+                    return
+            if events:
+                continue
+            if await request.is_disconnected():
+                return
+            async with database.session() as session:
+                run = await session.get(Run, run_id)
+            if run is None or (
+                run.status in RUN_TERMINAL and not await events_after(database, run_id, cursor)
+            ):
+                return
+            await hub.wait(run_id, KEEPALIVE_SECONDS)
+            yield ": keepalive\n\n"
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
