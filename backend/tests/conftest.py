@@ -56,7 +56,7 @@ async def clean_database(database):
     from sqlalchemy import text
 
     async with database.session() as session:
-        await session.execute(text("TRUNCATE users, sessions, usage_ledger RESTART IDENTITY CASCADE"))
+        await session.execute(text("TRUNCATE users, sessions, usage_ledger, jobs RESTART IDENTITY CASCADE"))
     return database
 
 
