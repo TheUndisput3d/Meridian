@@ -12,6 +12,7 @@
 #   json_schema:  native structured output with a JSON schema
 #   parallel_tools: may return several tool calls in one turn
 #   web_search:   provider-side web search tool available
+# extra_body: extra request fields sent to OpenAI-compatible hosts for that model.
 
 providers:
   anthropic:
@@ -79,3 +80,7 @@ models:
     label: Qwen3 1.7B
     price: {input: 0, output: 0}
     capabilities: {tool_calling: weak, json_schema: true, parallel_tools: false, web_search: false}
+    # A hybrid thinking model. Measured on CPU (Ollama 0.40): thinking on, ~200 tokens / 12 s for
+    # a one-sentence answer; reasoning_effort "none", 18 tokens / 1.4 s. ("/no_think" in the
+    # prompt and "think: false" had no effect on Ollama's OpenAI-compatible endpoint.)
+    extra_body: {reasoning_effort: none}

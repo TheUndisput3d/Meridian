@@ -169,3 +169,9 @@ def test_think_filter_handles_tags_split_anywhere() -> None:
         f = _ThinkFilter()
         out = "".join(f.feed(text[i : i + size]) for i in range(0, len(text), size)) + f.flush()
         assert out == "abc", size
+
+
+async def test_extra_body_fields_are_sent() -> None:
+    host = FakeHost(THINKING_STREAM)
+    await complete(host.adapter(), request(tools=[], extra_body={"reasoning_effort": "none"}))
+    assert host.requests[0]["reasoning_effort"] == "none"

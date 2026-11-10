@@ -116,6 +116,8 @@ class Gateway:
         binding = self.mode.binding(role)
         model = binding.model
         request = replace(request, model=model.id, effort=request.effort or binding.effort)
+        if model.extra_body:
+            request = replace(request, extra_body={**model.extra_body, **request.extra_body})
         adapter = self._adapter(model.provider)
         ticket = await self.meter.reserve(role, model, request) if self.meter else None
         started = time.perf_counter()

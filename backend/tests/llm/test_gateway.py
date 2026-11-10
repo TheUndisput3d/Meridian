@@ -110,3 +110,14 @@ async def test_paid_adapters_cannot_be_constructed_when_not_allowed() -> None:
     gateway = Gateway(catalog, catalog.mode("claude-balanced"), env=KEYS, allow_paid=False)
     with pytest.raises(PaidProviderNotAllowedError):
         await gateway.complete("orchestrator", req())
+
+
+async def test_model_extra_body_is_attached_to_requests() -> None:
+    catalog = load_catalog(default_config_dir(), {"OLLAMA_MODEL": "qwen3:1.7b"})
+    fake = ScriptedLLM([Step(text="x")])
+    gateway = Gateway(
+        catalog, catalog.mode("open-local"), env={}, allow_paid=False, adapters={"ollama": fake}
+    )
+    await gateway.complete("orchestrator", req())
+    assert fake.requests[0].extra_body == {"reasoning_effort": "none"}
+    assert fake.requests[0].system == "s"

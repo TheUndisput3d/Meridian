@@ -79,6 +79,8 @@ def build_params(request: ChatRequest) -> dict[str, Any]:
     if request.output_schema:
         name, schema = request.output_schema
         params["response_format"] = {"type": "json_schema", "json_schema": {"name": name, "schema": schema}}
+    if request.extra_body:
+        params["extra_body"] = dict(request.extra_body)
     return params
 
 

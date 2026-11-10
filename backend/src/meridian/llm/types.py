@@ -85,6 +85,8 @@ class ChatRequest:
     max_tokens: int = 4096
     effort: Effort | None = None
     web_search: bool = False
+    # Provider-specific request fields from the model catalogue (OpenAI-compatible hosts only).
+    extra_body: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

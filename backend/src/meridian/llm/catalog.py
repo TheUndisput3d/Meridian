@@ -82,6 +82,7 @@ class ModelSpec:
     price: Price
     capabilities: Capabilities
     refusal_fallbacks: str | None = None
+    extra_body: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -184,6 +185,7 @@ def load_catalog(config_dir: Path, env: Mapping[str, str] | None = None) -> Cata
             price=_price(raw["price"]),
             capabilities=Capabilities(**raw["capabilities"]),
             refusal_fallbacks=raw.get("refusal_fallbacks"),
+            extra_body=raw.get("extra_body"),
         )
 
     modes: dict[str, Mode] = {}
