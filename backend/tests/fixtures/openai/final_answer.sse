@@ -1,0 +1,28 @@
+: Hand-written in the Responses API SSE wire format (not a live recording).
+event: response.created
+data: {"type": "response.created", "response": {"id": "resp_01", "object": "response", "created_at": 1765000000, "model": "gpt-6.2-sol", "status": "in_progress", "output": [], "usage": null, "incomplete_details": null, "error": null, "parallel_tool_calls": true, "tool_choice": "auto", "tools": [], "instructions": null, "metadata": {}, "temperature": null, "top_p": null}, "sequence_number": 0}
+
+event: response.in_progress
+data: {"type": "response.in_progress", "response": {"id": "resp_01", "object": "response", "created_at": 1765000000, "model": "gpt-6.2-sol", "status": "in_progress", "output": [], "usage": null, "incomplete_details": null, "error": null, "parallel_tool_calls": true, "tool_choice": "auto", "tools": [], "instructions": null, "metadata": {}, "temperature": null, "top_p": null}, "sequence_number": 1}
+
+event: response.output_item.added
+data: {"type": "response.output_item.added", "output_index": 0, "item": {"id": "msg_01", "type": "message", "role": "assistant", "status": "in_progress", "content": []}, "sequence_number": 2}
+
+event: response.content_part.added
+data: {"type": "response.content_part.added", "output_index": 0, "content_index": 0, "item_id": "msg_01", "part": {"type": "output_text", "text": "", "annotations": []}, "sequence_number": 3}
+
+event: response.output_text.delta
+data: {"type": "response.output_text.delta", "output_index": 0, "content_index": 0, "item_id": "msg_01", "delta": "You have two meetings tomorrow.", "logprobs": [], "sequence_number": 4}
+
+event: response.output_text.done
+data: {"type": "response.output_text.done", "output_index": 0, "content_index": 0, "item_id": "msg_01", "text": "You have two meetings tomorrow.", "logprobs": [], "sequence_number": 5}
+
+event: response.content_part.done
+data: {"type": "response.content_part.done", "output_index": 0, "content_index": 0, "item_id": "msg_01", "part": {"type": "output_text", "text": "You have two meetings tomorrow.", "annotations": []}, "sequence_number": 6}
+
+event: response.output_item.done
+data: {"type": "response.output_item.done", "output_index": 0, "item": {"id": "msg_01", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "You have two meetings tomorrow.", "annotations": []}]}, "sequence_number": 7}
+
+event: response.completed
+data: {"type": "response.completed", "response": {"id": "resp_01", "object": "response", "created_at": 1765000000, "model": "gpt-6.2-sol", "status": "completed", "output": [{"id": "msg_01", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "You have two meetings tomorrow.", "annotations": []}]}], "usage": {"input_tokens": 300, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 9, "output_tokens_details": {"reasoning_tokens": 5}, "total_tokens": 309}, "incomplete_details": null, "error": null, "parallel_tool_calls": true, "tool_choice": "auto", "tools": [], "instructions": null, "metadata": {}, "temperature": null, "top_p": null}, "sequence_number": 8}
+
