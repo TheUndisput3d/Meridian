@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
@@ -33,6 +34,11 @@ class Settings(BaseSettings):
 
     public_base_url: str = "http://localhost:8080"
 
+    # Spending caps for paid model providers (USD). Enforced before every paid call.
+    budget_per_run_usd: Decimal = Decimal("0.50")
+    budget_daily_usd: Decimal = Decimal("2.00")
+    budget_monthly_usd: Decimal = Decimal("20.00")
+
     @model_validator(mode="after")
     def _require_real_secret_outside_dev(self) -> Settings:
         secret = self.secret_key.get_secret_value()
@@ -44,6 +50,11 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def allow_paid_models(self) -> bool:
+        """Tests can never call a paid provider, whatever keys happen to be in the environment."""
+        return self.environment != "test"
 
 
 @lru_cache

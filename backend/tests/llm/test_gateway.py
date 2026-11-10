@@ -14,21 +14,33 @@ def make_gateway(
     mode_id: str, fake: ScriptedLLM, provider: str, **kwargs
 ) -> tuple[Gateway, list[CallRecord]]:
     catalog = load_catalog(default_config_dir(), KEYS)
-    records: list[CallRecord] = []
-
-    async def sink(record: CallRecord) -> None:
-        records.append(record)
-
+    meter = kwargs.pop("meter", None) or ListMeter()
     gateway = Gateway(
         catalog,
         catalog.mode(mode_id),
         env=KEYS,
         allow_paid=kwargs.pop("allow_paid", True),
         adapters={provider: fake},
-        usage_sink=sink,
-        **kwargs,
+        meter=meter,
     )
-    return gateway, records
+    return gateway, meter.records
+
+
+class ListMeter:
+    def __init__(self, refuse: Exception | None = None) -> None:
+        self.records: list[CallRecord] = []
+        self.reserved: list[str] = []
+        self.refuse = refuse
+
+    async def reserve(self, role, model, request):
+        if self.refuse:
+            raise self.refuse
+        self.reserved.append(model.id)
+        return len(self.reserved)
+
+    async def settle(self, ticket, record: CallRecord) -> None:
+        assert ticket == len(self.reserved)
+        self.records.append(record)
 
 
 def req() -> ChatRequest:
@@ -71,31 +83,26 @@ async def test_failed_calls_are_recorded_and_reraised() -> None:
     assert records[0].ok is False
 
 
-async def test_budget_guard_runs_before_paid_calls_only() -> None:
-    seen: list[str] = []
-
-    async def guard(model, request) -> None:
-        seen.append(model.id)
-
-    paid, _ = make_gateway("claude-economy", ScriptedLLM([Step(text="x")]), "anthropic", budget_guard=guard)
-    await paid.complete("orchestrator", req())
-    local, _ = make_gateway("open-local", ScriptedLLM([Step(text="x")]), "ollama", budget_guard=guard)
-    await local.complete("orchestrator", req())
-    assert seen == ["claude-haiku-5-5"]
+async def test_meter_reserves_before_and_settles_after_every_call() -> None:
+    meter = ListMeter()
+    gateway, records = make_gateway("claude-economy", ScriptedLLM([Step(text="x")]), "anthropic", meter=meter)
+    await gateway.complete("orchestrator", req())
+    assert meter.reserved == ["claude-haiku-5-5"]
+    assert len(records) == 1
 
 
-async def test_budget_guard_can_refuse_a_call() -> None:
+async def test_meter_can_refuse_a_call() -> None:
     class OverBudgetError(Exception):
         pass
 
-    async def guard(model, request) -> None:
-        raise OverBudgetError
-
     fake = ScriptedLLM([Step(text="x")])
-    gateway, _ = make_gateway("claude-economy", fake, "anthropic", budget_guard=guard)
+    gateway, records = make_gateway(
+        "claude-economy", fake, "anthropic", meter=ListMeter(refuse=OverBudgetError())
+    )
     with pytest.raises(OverBudgetError):
         await gateway.complete("orchestrator", req())
     assert fake.requests == []
+    assert records == []
 
 
 async def test_paid_adapters_cannot_be_constructed_when_not_allowed() -> None:

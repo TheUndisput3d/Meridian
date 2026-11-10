@@ -8,9 +8,10 @@ adapter, applies the role's effort, and reports usage and cost for every call to
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from typing import Any, Protocol
 
 from meridian.llm.adapters.base import Adapter
 from meridian.llm.catalog import Catalog, Mode, ModelSpec, Provider
@@ -29,9 +30,16 @@ class CallRecord:
     error: str | None = None
 
 
-UsageSink = Callable[[CallRecord], Awaitable[None]]
-# Called before every paid call with the worst-case cost; raises to refuse the call.
-BudgetGuard = Callable[[ModelSpec, ChatRequest], Awaitable[None]]
+class Meter(Protocol):
+    """Spend control and usage accounting around every model call.
+
+    ``reserve`` runs before the call and may raise to refuse it (e.g. a budget cap); it returns
+    an opaque ticket. ``settle`` runs after the call (success or failure) with the actual usage.
+    """
+
+    async def reserve(self, role: Role, model: ModelSpec, request: ChatRequest) -> Any: ...
+
+    async def settle(self, ticket: Any, record: CallRecord) -> None: ...
 
 
 class PaidProviderNotAllowedError(RuntimeError):
@@ -73,8 +81,7 @@ class Gateway:
         env: Mapping[str, str],
         allow_paid: bool,
         adapters: Mapping[str, Adapter] | None = None,
-        usage_sink: UsageSink | None = None,
-        budget_guard: BudgetGuard | None = None,
+        meter: Meter | None = None,
     ) -> None:
         self.catalog = catalog
         self.mode = mode
@@ -82,18 +89,17 @@ class Gateway:
         self._allow_paid = allow_paid
         # Injected adapters (tests, demo) take precedence, keyed by provider name.
         self._adapters: dict[str, Adapter] = dict(adapters or {})
-        self._usage_sink = usage_sink
-        self._budget_guard = budget_guard
+        self.meter = meter
 
-    def with_mode(self, mode: Mode) -> Gateway:
+    def derive(self, *, mode: Mode | None = None, meter: Meter | None = None) -> Gateway:
+        """A gateway sharing adapters, with a different mode and/or meter (e.g. per run)."""
         return Gateway(
             self.catalog,
-            mode,
+            mode or self.mode,
             env=self._env,
             allow_paid=self._allow_paid,
             adapters=self._adapters,
-            usage_sink=self._usage_sink,
-            budget_guard=self._budget_guard,
+            meter=meter if meter is not None else self.meter,
         )
 
     def model_for(self, role: Role) -> ModelSpec:
@@ -110,17 +116,19 @@ class Gateway:
         binding = self.mode.binding(role)
         model = binding.model
         request = replace(request, model=model.id, effort=request.effort or binding.effort)
-        if model.provider.paid and self._budget_guard is not None:
-            await self._budget_guard(model, request)
         adapter = self._adapter(model.provider)
+        ticket = await self.meter.reserve(role, model, request) if self.meter else None
         started = time.perf_counter()
+        settled = False
         try:
             async for event in adapter.stream(request):
                 if isinstance(event, Completed):
-                    await self._record(role, model, event.response, started, None)
+                    settled = True
+                    await self._settle(ticket, role, model, event.response, started, None)
                 yield event
-        except LLMError as error:
-            await self._record(role, model, None, started, str(error))
+        except BaseException as error:
+            if not settled:
+                await self._settle(ticket, role, model, None, started, str(error) or type(error).__name__)
             raise
 
     async def complete(self, role: Role, request: ChatRequest) -> ChatResponse:
@@ -129,15 +137,22 @@ class Gateway:
                 return event.response
         raise LLMError("Stream ended without a final response")
 
-    async def _record(
-        self, role: Role, model: ModelSpec, response: ChatResponse | None, started: float, error: str | None
+    async def _settle(
+        self,
+        ticket: Any,
+        role: Role,
+        model: ModelSpec,
+        response: ChatResponse | None,
+        started: float,
+        error: str | None,
     ) -> None:
-        if self._usage_sink is None:
+        if self.meter is None:
             return
         usage = response.usage if response else Usage()
         # Price by the model that actually served the call (a refusal fallback may differ).
         served = self.catalog.models.get(response.served_by or "", model) if response else model
-        await self._usage_sink(
+        await self.meter.settle(
+            ticket,
             CallRecord(
                 role=role,
                 model=served.id,
@@ -147,5 +162,5 @@ class Gateway:
                 latency_ms=int((time.perf_counter() - started) * 1000),
                 ok=error is None,
                 error=error,
-            )
+            ),
         )
