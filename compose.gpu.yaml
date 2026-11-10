@@ -1,0 +1,11 @@
+# GPU overlay for the local-llm profile (needs nvidia-container-toolkit on the host):
+#   docker compose -f compose.yaml -f compose.gpu.yaml --profile local-llm up -d
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
