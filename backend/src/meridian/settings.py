@@ -37,6 +37,9 @@ class Settings(BaseSettings):
 
     public_base_url: str = "http://localhost:8080"
 
+    # IANA timezone used for "today", working hours and dates until the owner sets a profile.
+    owner_timezone: str = "UTC"
+
     # Spending caps for paid model providers (USD). Enforced before every paid call.
     budget_per_run_usd: Decimal = Decimal("0.50")
     budget_daily_usd: Decimal = Decimal("2.00")
