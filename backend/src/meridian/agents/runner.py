@@ -15,7 +15,7 @@ from meridian.agents.graph import opening_messages, run_graph
 from meridian.agents.limits import LOCAL_LIMITS, Limits
 from meridian.agents.tools import NoTools, ToolBox
 from meridian.conversations.events import RunRecorder
-from meridian.conversations.models import RUN_TERMINAL, ChatMessage, Run
+from meridian.conversations.models import RUN_TERMINAL, ChatMessage, Run, RunEvent
 from meridian.core.db import Database
 from meridian.core.jobs import ClaimedJob
 from meridian.core.logging import get_logger
@@ -196,7 +196,13 @@ class AgentRunner:
             ).one()
             run = await session.get(Run, run_id)
             assert run is not None
+            agent_events = await session.scalars(
+                select(RunEvent)
+                .where(RunEvent.run_id == run_id, RunEvent.type.in_(TIMELINE_EVENTS))
+                .order_by(RunEvent.seq)
+            )
             meta: dict[str, Any] = {
+                "timeline": build_timeline([(e.type, e.data) for e in agent_events]),
                 "mode_id": run.mode_id,
                 "agents": agents or {},
                 "usage": {
@@ -226,6 +232,29 @@ class AgentRunner:
         terminal = {"succeeded": "run.finished", "failed": "run.failed", "cancelled": "run.cancelled"}[status]
         await recorder.emit(terminal, {"error": error, "kind": kind} if error else {})
         log.info("run.finished", run_id=str(run_id), status=status, kind=kind)
+
+
+TIMELINE_EVENTS = ("agent.started", "agent.tool", "agent.finished")
+
+
+def build_timeline(events: list[tuple[str, dict[str, Any]]]) -> list[dict[str, Any]]:
+    """Fold agent events into one entry per delegation, so a reloaded message keeps its timeline."""
+    entries: dict[str, dict[str, Any]] = {}
+    open_by_agent: dict[str, str] = {}
+    for type_, data in events:
+        if type_ == "agent.started":
+            entries[data["call_id"]] = {"agent": data["agent"], "goal": data.get("goal", ""), "tools": []}
+            open_by_agent[data["agent"]] = data["call_id"]
+        elif type_ == "agent.tool" and data.get("agent") in open_by_agent:
+            entries[open_by_agent[data["agent"]]]["tools"].append(data.get("tool", ""))
+        elif type_ == "agent.finished" and data.get("call_id") in entries:
+            entries[data["call_id"]].update(
+                ok=data.get("ok", False),
+                summary=data.get("summary", ""),
+                ms=data.get("ms"),
+                steps=data.get("steps"),
+            )
+    return list(entries.values())
 
 
 def _mode_info(mode: Mode) -> dict[str, Any]:

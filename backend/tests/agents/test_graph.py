@@ -311,3 +311,40 @@ async def test_research_is_not_offered_when_the_model_has_no_web_search() -> Non
     from meridian.agents.graph import available_specialists
 
     assert await available_specialists(ctx) == []
+
+
+def test_build_timeline_folds_agent_events_per_delegation() -> None:
+    from meridian.agents.runner import build_timeline
+
+    timeline = build_timeline(
+        [
+            ("agent.started", {"agent": "calendar", "goal": "tomorrow", "call_id": "a"}),
+            ("agent.started", {"agent": "mail", "goal": "Dana", "call_id": "b"}),
+            ("agent.tool", {"agent": "calendar", "tool": "calendar__list_events"}),
+            ("agent.finished", {"agent": "mail", "call_id": "b", "ok": True, "summary": "1 email", "ms": 40}),
+            (
+                "agent.finished",
+                {"agent": "calendar", "call_id": "a", "ok": False, "summary": "down", "ms": 90},
+            ),
+        ]
+    )
+    assert timeline == [
+        {
+            "agent": "calendar",
+            "goal": "tomorrow",
+            "tools": ["calendar__list_events"],
+            "ok": False,
+            "summary": "down",
+            "ms": 90,
+            "steps": None,
+        },
+        {
+            "agent": "mail",
+            "goal": "Dana",
+            "tools": [],
+            "ok": True,
+            "summary": "1 email",
+            "ms": 40,
+            "steps": None,
+        },
+    ]
