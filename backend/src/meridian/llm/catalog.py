@@ -131,8 +131,13 @@ class Catalog:
     def status(self, mode: Mode, env: Mapping[str, str]) -> ModeStatus:
         missing = sorted(p.name for p in mode.providers() if not p.is_configured(env))
         if missing:
-            envs = ", ".join(n for p in mode.providers() if p.name in missing for n in p.credential_env)
-            return ModeStatus(mode, False, f"Needs {envs or 'configuration'} for {', '.join(missing)}")
+            # Name the primary variable per provider; alternatives (e.g. auth tokens) are in .env.example.
+            keys = [p.credential_env[0] for p in mode.providers() if p.name in missing and p.credential_env]
+            if keys:
+                return ModeStatus(mode, False, f"Add {' and '.join(keys)} to .env to use this mode.")
+            return ModeStatus(
+                mode, False, f"Configure {', '.join(missing)} in config/models.yaml to use this mode."
+            )
         return ModeStatus(mode, True)
 
     def statuses(self, env: Mapping[str, str]) -> list[ModeStatus]:

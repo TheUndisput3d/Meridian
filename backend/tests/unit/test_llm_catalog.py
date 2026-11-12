@@ -80,3 +80,10 @@ def test_cached_input_without_a_listed_price_is_billed_at_full_input_price() -> 
 def test_local_models_are_free() -> None:
     qwen = catalog().models["qwen3:4b-instruct-2507"]
     assert qwen.price.cost(Usage(input_tokens=10**7, output_tokens=10**7)) == 0
+
+
+def test_unavailable_reason_names_the_key_to_add() -> None:
+    catalog = load_catalog(default_config_dir(), {})
+    status = catalog.status(catalog.mode("claude-balanced"), {})
+    assert not status.available
+    assert status.reason == "Add ANTHROPIC_API_KEY to .env to use this mode."
