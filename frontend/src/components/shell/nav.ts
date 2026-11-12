@@ -7,7 +7,6 @@ import {
   FlaskConical,
   Inbox,
   type LucideIcon,
-  MessageSquare,
   Settings,
   ShieldCheck,
 } from "lucide-react";
@@ -15,7 +14,6 @@ import {
 export type NavItem = { to: string; label: string; icon: LucideIcon };
 
 export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
-  { items: [{ to: "/", label: "Chat", icon: MessageSquare }] },
   {
     title: "Workspace",
     items: [
