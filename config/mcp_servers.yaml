@@ -7,6 +7,7 @@
 #   untrusted_content:  results include text written by other people (emails, web pages); it is
 #                       delimited and marked as data before any model sees it
 #   service_auth:       send the internal service token (first-party servers on the private network)
+#   requires:           integrations that must be connected first (e.g. google)
 #
 # ${VAR:-default} is expanded from the environment.
 
@@ -17,6 +18,7 @@ servers:
     url: ${MCP_HUB_URL:-http://mcp-hub:8100}/mcp/gmail
     untrusted_content: true
     service_auth: true
+    requires: [google]
   calendar:
     title: Google Calendar
     transport: http
@@ -24,13 +26,16 @@ servers:
     # Event titles and descriptions can be written by whoever sent the invite.
     untrusted_content: true
     service_auth: true
+    requires: [google]
   contacts:
     title: Contacts
     transport: http
     url: ${MCP_HUB_URL:-http://mcp-hub:8100}/mcp/contacts
     service_auth: true
+    requires: [google]
   tasks:
     title: Google Tasks
     transport: http
     url: ${MCP_HUB_URL:-http://mcp-hub:8100}/mcp/tasks
     service_auth: true
+    requires: [google]

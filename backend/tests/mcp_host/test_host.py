@@ -176,3 +176,23 @@ async def test_an_agent_run_uses_mcp_tools_end_to_end(servers) -> None:
     offered = {t.name for t in fake.requests[0].tools}
     assert "delegate_to_mail" in offered
     assert "delegate_to_people" not in offered  # contacts isn't connected in this test
+
+
+async def test_servers_wait_for_their_integrations() -> None:
+    from meridian.mcp_host.factory import ready_servers
+
+    calls = []
+
+    async def google_connected() -> bool:
+        calls.append(1)
+        return False
+
+    servers = [
+        config("gmail", requires=("google",)),
+        config("calendar", requires=("google",)),
+        config("notes"),
+    ]
+    ready = await ready_servers(servers, {"google": google_connected})
+    assert [s.name for s in ready] == ["notes"]
+    assert len(calls) == 1  # checked once per run, not per server
+    assert [s.name for s in await ready_servers([config("x", requires=("slack",))], {})] == []

@@ -40,6 +40,13 @@ class Settings(BaseSettings):
     # IANA timezone used for "today", working hours and dates until the owner sets a profile.
     owner_timezone: str = "UTC"
 
+    # Google: "real" uses the connected account; "demo" uses the built-in FakeGoogle persona.
+    google_mode: Literal["demo", "real"] = "real"
+
+    # The first-party MCP servers (see config/mcp_servers.yaml) and the token that authorises callers.
+    mcp_hub_url: str = "http://mcp-hub:8100"
+    mcp_service_token: SecretStr | None = None
+
     # Spending caps for paid model providers (USD). Enforced before every paid call.
     budget_per_run_usd: Decimal = Decimal("0.50")
     budget_daily_usd: Decimal = Decimal("2.00")

@@ -33,6 +33,8 @@ class ServerConfig:
     untrusted_content: bool = False
     # Send the hub's service token (first-party servers on the private network).
     service_auth: bool = False
+    # Integrations that must be connected before the server is offered, e.g. ("google",).
+    requires: tuple[str, ...] = ()
 
 
 def load_servers(path: Path, env: Mapping[str, str]) -> list[ServerConfig]:
@@ -56,6 +58,7 @@ def load_servers(path: Path, env: Mapping[str, str]) -> list[ServerConfig]:
                 trust=spec.get("trust", "first_party"),
                 untrusted_content=spec.get("untrusted_content", False),
                 service_auth=spec.get("service_auth", False),
+                requires=tuple(spec.get("requires", [])),
             )
         )
     return servers
