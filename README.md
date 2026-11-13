@@ -8,10 +8,11 @@ your own Gmail and Google Calendar after you approve it with one click.
 It runs at full strength on Claude or OpenAI models, or entirely on open-source models (local via Ollama,
 or hosted) when you'd rather not pay, with an accuracy trade-off measured by its own eval harness.
 
-> **Status: early development (milestone M0 of 8).** The foundation is in place: the containerised stack,
-> owner authentication and the redesigned app shell. The agent, MCP tool servers and Google integration
-> are being built milestone by milestone; see the [roadmap](#roadmap). This README only claims what
-> currently runs.
+> **Status: early development (milestone M1 of 8, v0.1.0).** The multi-agent core runs end to end: chat,
+> model modes, streaming agent runs and spending caps. The MCP tool servers and Google integration come
+> next; see the [roadmap](#roadmap). This README only claims what currently runs.
+
+![Chat answered by a local Qwen3 model, with the models, tokens, cost and time used](docs/images/chat.png)
 
 ## What works today
 
@@ -22,7 +23,19 @@ or hosted) when you'd rather not pay, with an accuracy trade-off measured by its
 - The new UI foundation: a dark-first design system with a full light theme, an app shell with the
   planned navigation, and the sign-in and setup screens.
 - CI: lint, type-check, unit and integration tests (real Postgres via testcontainers), and image builds.
-
+- **Chat with a multi-agent runtime** (LangGraph): an orchestrator delegates to specialist agents (people,
+  mail, calendar, tasks, knowledge, memory, research) that run in parallel. Frontier models use an
+  agentic strategy; small local models use a scaffolded plan → specialists → compose strategy.
+  Specialists only appear once they have tools, so until the MCP servers land (M2) the orchestrator
+  answers directly, except Research, which uses the provider's own web search in paid modes.
+- **Model modes** from `config/models.yaml` and `config/modes.yaml`, with three provider adapters: Anthropic
+  Messages API, OpenAI Responses API and OpenAI-compatible Chat Completions (Ollama, vLLM, OpenRouter, …).
+  Paid modes appear only when their key is set, and the picker says which key is missing.
+- **Durable, streamed runs.** Messages start jobs in a Postgres queue; a separate worker runs the agents;
+  every event is persisted and streamed over resumable SSE, so the live agent timeline survives reloads.
+  Stop cancels a run between model calls.
+- **Spending caps** per run, per day and per month, enforced before every paid call with a reserve/settle
+  ledger; each answer shows the models used, tokens, cost and time.
 ## Quick start
 
 Requirements: Docker with Compose v2, `make`, Python 3 (only to generate secrets).
@@ -33,6 +46,17 @@ open http://localhost:8080
 ```
 
 The first visit asks you to create the owner account. `make down` stops the stack (data is kept).
+
+**Choosing models.** With no keys set, Meridian runs on open-source models:
+
+```bash
+make up MODE=open-local          # also starts Ollama and pulls the model (CPU)
+make up MODE=open-local GPU=1    # NVIDIA GPU, needs nvidia-container-toolkit
+```
+
+Set `OLLAMA_MODEL=qwen3:1.7b` in `.env` on machines without a GPU, or point `OLLAMA_BASE_URL` at an Ollama
+already running on the host. Add `ANTHROPIC_API_KEY` and/or `OPENAI_API_KEY` to `.env` to unlock the
+Claude and OpenAI modes; the spending caps (`BUDGET_*`) apply to them.
 
 ## Architecture
 
@@ -54,7 +78,7 @@ Every tool the agents use is an MCP server. Outward-facing tools (send email, cr
 without a short-lived approval token that the API mints only when you confirm the exact payload. See
 [ADR-001](docs/adr/001-architecture.md) for the reasoning behind the main choices.
 
-## Model modes (planned)
+## Model modes
 
 | Mode | Orchestrator | Specialists | For |
 |---|---|---|---|
@@ -63,6 +87,16 @@ without a short-lived approval token that the API mints only when you confirm th
 | Hybrid | paid model | local model reads, paid model drafts | private reading, lower cost |
 | Open (hosted) | open-weight models on any OpenAI-compatible host | same | open models, no GPU |
 | Open (local) | Qwen3 4B via Ollama | same, with a scaffolded strategy | free and fully private |
+
+![Mode picker with locked paid modes and the key each one needs](docs/images/mode-picker.png)
+
+What has been verified so far: Open (local) runs end to end on this project's development laptop (Ryzen
+5600H, CPU only) with `qwen3:1.7b`, answering short questions in about 10–20 seconds; turning off Qwen3's
+thinking via `reasoning_effort: none` cut a one-sentence answer from ~12 s to ~1.5 s. The Claude and
+OpenAI adapters are tested against recorded-format streams but have **not yet been run against the live
+APIs**; that, Hybrid and Open (hosted) are part of M6, and the quality/cost comparison between modes comes
+from the eval harness in M7. See [ADR-002](docs/adr/002-agent-runtime.md) for how the agent runtime
+works.
 
 ## Development
 
@@ -81,7 +115,7 @@ Install the git hooks with `uvx pre-commit install`.
 | Milestone | Scope |
 |---|---|
 | **M0** ✅ | Repository, stack, auth, design system, CI |
-| M1 | Agent core: LLM gateway with modes (Anthropic, OpenAI, OpenAI-compatible, Ollama), budgets, durable runs with streaming, orchestrator + specialists, chat UI |
+| **M1** ✅ | Agent core: LLM gateway with modes (Anthropic, OpenAI, OpenAI-compatible, Ollama), budgets, durable runs with streaming, orchestrator + specialists, chat UI |
 | M2 | MCP host + Gmail/Calendar/Contacts/Tasks MCP servers, Google OAuth with an encrypted token vault, FakeGoogle demo backend |
 | M3 | Confirm cards, signed approval tokens, idempotent executor and reconciler, audit log and undo |
 | M4 | Slot finding, propose-times-by-email workflow, follow-up watcher, daily brief |
