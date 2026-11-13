@@ -49,11 +49,13 @@ test-web: ## Frontend tests
 	$(NODE) npm test
 
 lint: ## Lint backend and frontend
-	$(UV) ruff check . && $(UV) ruff format --check .
+	$(UV) ruff check .
+	$(UV) ruff format --check .
 	$(NODE) npx biome check .
 
 format: ## Auto-format backend and frontend
-	$(UV) ruff check --fix . && $(UV) ruff format .
+	$(UV) ruff check --fix .
+	$(UV) ruff format .
 	$(NODE) npx biome check --write .
 
 types: ## Type-check backend and frontend
