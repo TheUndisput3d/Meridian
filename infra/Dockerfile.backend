@@ -17,7 +17,8 @@ COPY --from=build --chown=meridian:meridian /app/.venv /app/.venv
 COPY --chown=meridian:meridian backend/src ./src
 COPY --chown=meridian:meridian backend/alembic.ini ./
 COPY --chown=meridian:meridian backend/migrations ./migrations
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LOG_JSON=true
+COPY --chown=meridian:meridian config ./config
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LOG_JSON=true MERIDIAN_CONFIG_DIR=/app/config
 USER meridian
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=5 \

@@ -1,0 +1,54 @@
+# Model modes: which model plays each agent role, and how hard it thinks.
+# The strategy is derived from the models' capabilities: any model with weak tool calling
+# switches the mode to the scaffolded strategy.
+#
+# Roles: orchestrator (plans, delegates, writes the reply), specialist (domain agents),
+#        reviewer (checks proposals before they reach you).
+# effort applies to providers that support it (Claude output_config.effort, OpenAI reasoning.effort).
+
+default_order: [claude-balanced, openai-balanced, open-local]
+
+modes:
+  claude-max:
+    label: Claude Max
+    group: Claude
+    description: Best quality. Opus plans and reviews, Sonnet specialists.
+    roles: {orchestrator: claude-opus-5-5, specialist: claude-sonnet-5-5, reviewer: claude-opus-5-5}
+    effort: {orchestrator: medium, specialist: low, reviewer: medium}
+  claude-balanced:
+    label: Claude Balanced
+    group: Claude
+    description: Everyday default. Sonnet plans, fast Haiku specialists.
+    roles: {orchestrator: claude-sonnet-5-5, specialist: claude-haiku-5-5, reviewer: claude-sonnet-5-5}
+    effort: {orchestrator: medium, specialist: low, reviewer: medium}
+  claude-economy:
+    label: Claude Economy
+    group: Claude
+    description: Lowest Claude cost. Haiku everywhere.
+    roles: {orchestrator: claude-haiku-5-5, specialist: claude-haiku-5-5, reviewer: claude-haiku-5-5}
+    effort: {orchestrator: medium, specialist: low, reviewer: medium}
+  openai-max:
+    label: OpenAI Max
+    group: OpenAI
+    description: Best quality on OpenAI. Astra plans and reviews, Sol specialists.
+    roles: {orchestrator: gpt-6.2-astra, specialist: gpt-6.2-sol, reviewer: gpt-6.2-astra}
+    effort: {orchestrator: medium, specialist: low, reviewer: medium}
+  openai-balanced:
+    label: OpenAI Balanced
+    group: OpenAI
+    description: Everyday use on OpenAI. Sol plans, Luna specialists.
+    roles: {orchestrator: gpt-6.2-sol, specialist: gpt-6-luna, reviewer: gpt-6.2-sol}
+    effort: {orchestrator: medium, specialist: low, reviewer: medium}
+  openai-economy:
+    label: OpenAI Economy
+    group: OpenAI
+    description: Lowest OpenAI cost. Luna everywhere.
+    roles: {orchestrator: gpt-6-luna, specialist: gpt-6-luna, reviewer: gpt-6-luna}
+    effort: {orchestrator: medium, specialist: low, reviewer: medium}
+  open-local:
+    label: Open (local)
+    group: Open source
+    description: Free and fully private on your GPU. Lower accuracy; code drives the workflow.
+    roles: {orchestrator: qwen3:4b-instruct-2507, specialist: qwen3:4b-instruct-2507, reviewer: qwen3:4b-instruct-2507}
+    # OLLAMA_MODEL overrides every role (e.g. qwen3:1.7b on CPU-only machines).
+    role_override_env: OLLAMA_MODEL

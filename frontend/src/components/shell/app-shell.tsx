@@ -1,10 +1,11 @@
 import { Link, Outlet } from "@tanstack/react-router";
-import { LogOut, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
+import { LogOut, Moon, PanelLeftClose, PanelLeftOpen, SquarePen, Sun } from "lucide-react";
 import { useState } from "react";
 import { BrandMark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useLogout, useMe } from "@/features/auth/api";
+import { ConversationList } from "@/features/chat/conversation-list";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { NAV_SECTIONS } from "./nav";
@@ -26,6 +27,24 @@ export function AppShell() {
         <div className="flex h-14 items-center gap-2.5 px-3.5">
           <BrandMark className="size-7 shrink-0" />
           {!collapsed && <span className="font-semibold tracking-tight">Meridian</span>}
+        </div>
+
+        <div className="px-2 pt-1">
+          {collapsed ? (
+            <Tooltip label="New chat">
+              <Button asChild variant="secondary" size="icon" className="w-full">
+                <Link to="/" aria-label="New chat">
+                  <SquarePen />
+                </Link>
+              </Button>
+            </Tooltip>
+          ) : (
+            <Button asChild variant="secondary" className="w-full justify-start">
+              <Link to="/">
+                <SquarePen /> New chat
+              </Link>
+            </Button>
+          )}
         </div>
 
         <nav aria-label="Main" className="flex-1 space-y-5 overflow-y-auto px-2 py-3">
@@ -63,6 +82,7 @@ export function AppShell() {
               })}
             </div>
           ))}
+          {!collapsed && <ConversationList />}
         </nav>
 
         <div className={cn("flex items-center gap-1 border-t p-2", collapsed && "flex-col")}>

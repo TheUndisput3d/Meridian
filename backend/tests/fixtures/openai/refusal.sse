@@ -1,0 +1,10 @@
+: Hand-written in the Responses API SSE wire format (not a live recording).
+event: response.created
+data: {"type": "response.created", "response": {"id": "resp_01", "object": "response", "created_at": 1765000000, "model": "gpt-6.2-sol", "status": "in_progress", "output": [], "usage": null, "incomplete_details": null, "error": null, "parallel_tool_calls": true, "tool_choice": "auto", "tools": [], "instructions": null, "metadata": {}, "temperature": null, "top_p": null}, "sequence_number": 0}
+
+event: response.output_item.done
+data: {"type": "response.output_item.done", "output_index": 0, "item": {"id": "msg_02", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "refusal", "refusal": "I can't help with that."}]}, "sequence_number": 1}
+
+event: response.completed
+data: {"type": "response.completed", "response": {"id": "resp_01", "object": "response", "created_at": 1765000000, "model": "gpt-6.2-sol", "status": "completed", "output": [{"id": "msg_02", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "refusal", "refusal": "I can't help with that."}]}], "usage": {"input_tokens": 40, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 8, "output_tokens_details": {"reasoning_tokens": 5}, "total_tokens": 48}, "incomplete_details": null, "error": null, "parallel_tool_calls": true, "tool_choice": "auto", "tools": [], "instructions": null, "metadata": {}, "temperature": null, "top_p": null}, "sequence_number": 2}
+

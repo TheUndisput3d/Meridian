@@ -1,0 +1,86 @@
+# Model catalogue: which provider serves each model, what it costs and what it can do.
+#
+# Prices are USD per million tokens. Sources (re-check before relying on cost numbers):
+#   Anthropic: Claude API model reference (cached 2026-11-03).
+#   OpenAI: developers.openai.com pricing, standard tier, <=272K context (fetched 2026-11-10).
+#           Cached-input prices are not listed here; cached input is billed at the full input
+#           price in Meridian's ledger, which over-estimates rather than under-estimates spend.
+# Local models cost nothing.
+#
+# capabilities:
+#   tool_calling: strong | weak   weak => the scaffolded strategy drives the workflow in code
+#   json_schema:  native structured output with a JSON schema
+#   parallel_tools: may return several tool calls in one turn
+#   web_search:   provider-side web search tool available
+# extra_body: extra request fields sent to OpenAI-compatible hosts for that model.
+
+providers:
+  anthropic:
+    kind: anthropic
+    credential_env: [ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN]
+    paid: true
+  openai:
+    kind: openai_responses
+    credential_env: [OPENAI_API_KEY]
+    paid: true
+  ollama:
+    kind: openai_compat
+    base_url_env: OLLAMA_BASE_URL
+    default_base_url: http://localhost:11434/v1
+    paid: false
+  # Any OpenAI-compatible host (OpenRouter, Groq, Together, vLLM, Gemini's OpenAI endpoint...).
+  # Uncomment, set the key in .env, and add models below with their real prices.
+  # openrouter:
+  #   kind: openai_compat
+  #   base_url: https://openrouter.ai/api/v1
+  #   credential_env: [OPENROUTER_API_KEY]
+  #   paid: true
+
+models:
+  claude-opus-5-5:
+    provider: anthropic
+    label: Claude Opus 5.5
+    price: {input: 4.00, output: 20.00, cache_read: 0.20, cache_write: 5.00}
+    capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: true}
+    refusal_fallbacks: default
+  claude-sonnet-5-5:
+    provider: anthropic
+    label: Claude Sonnet 5.5
+    price: {input: 2.00, output: 10.00, cache_read: 0.10, cache_write: 2.50}
+    capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: true}
+    refusal_fallbacks: default
+  claude-haiku-5-5:
+    provider: anthropic
+    label: Claude Haiku 5.5
+    # Prompts above 100K tokens are billed at $0.50/$2.50; Meridian's prompts stay far below that.
+    price: {input: 0.10, output: 0.50, cache_read: 0.01, cache_write: 0.125}
+    capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: true}
+  gpt-6.2-astra:
+    provider: openai
+    label: GPT-6.2 Astra
+    price: {input: 8.00, output: 40.00}
+    capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: true}
+  gpt-6.2-sol:
+    provider: openai
+    label: GPT-6.2 Sol
+    price: {input: 2.00, output: 10.00}
+    capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: true}
+  gpt-6-luna:
+    provider: openai
+    label: GPT-6 Luna
+    price: {input: 0.10, output: 0.50}
+    capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: true}
+  qwen3:4b-instruct-2507:
+    provider: ollama
+    label: Qwen3 4B Instruct
+    price: {input: 0, output: 0}
+    capabilities: {tool_calling: weak, json_schema: true, parallel_tools: false, web_search: false}
+  qwen3:1.7b:
+    provider: ollama
+    label: Qwen3 1.7B
+    price: {input: 0, output: 0}
+    capabilities: {tool_calling: weak, json_schema: true, parallel_tools: false, web_search: false}
+    # A hybrid thinking model. Measured on CPU (Ollama 0.40): thinking on, ~200 tokens / 12 s for
+    # a one-sentence answer; reasoning_effort "none", 18 tokens / 1.4 s. ("/no_think" in the
+    # prompt and "think: false" had no effect on Ollama's OpenAI-compatible endpoint.)
+    extra_body: {reasoning_effort: none}

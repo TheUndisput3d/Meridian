@@ -56,7 +56,9 @@ async def clean_database(database):
     from sqlalchemy import text
 
     async with database.session() as session:
-        await session.execute(text("TRUNCATE users, sessions RESTART IDENTITY CASCADE"))
+        await session.execute(
+            text("TRUNCATE users, sessions, usage_ledger, jobs, conversations RESTART IDENTITY CASCADE")
+        )
     return database
 
 
@@ -78,3 +80,26 @@ async def client(clean_database):
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as http,
     ):
         yield http
+
+
+PROVIDER_ENV = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "OPENAI_API_KEY",
+    "OLLAMA_MODEL",
+    "OLLAMA_BASE_URL",
+)
+
+
+@pytest.fixture
+async def authed_client(client, monkeypatch):
+    """An API client signed in as the owner, with no model provider keys in the environment."""
+    for name in PROVIDER_ENV:
+        monkeypatch.delenv(name, raising=False)
+    response = await client.post(
+        "/api/auth/setup",
+        json={"email": "owner@example.com", "display_name": "Owner", "password": "a-long-enough-password"},
+    )
+    assert response.status_code == 201, response.text
+    client.headers["x-csrf-token"] = client.cookies["meridian_csrf"]
+    return client

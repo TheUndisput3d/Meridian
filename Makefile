@@ -3,6 +3,14 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 NODE := scripts/node.sh
 UV := cd backend && uv run
+# make up MODE=open-local  -> also starts Ollama and pulls the local model
+# make up MODE=open-local GPU=1 -> runs Ollama on the NVIDIA GPU
+ifeq ($(MODE),open-local)
+export COMPOSE_PROFILES := local-llm
+endif
+ifeq ($(GPU),1)
+COMPOSE := docker compose -f compose.yaml -f compose.gpu.yaml
+endif
 
 .PHONY: help env up down logs ps build test test-unit test-backend test-web lint format types check clean
 
@@ -21,7 +29,7 @@ up: env ## Build and start the stack at http://localhost:8080
 	@echo "Meridian is running at http://localhost:$${MERIDIAN_PORT:-8080}"
 
 down: ## Stop the stack (data is kept)
-	$(COMPOSE) down
+	COMPOSE_PROFILES=local-llm $(COMPOSE) down  # includes optional profiles
 
 logs: ## Follow logs
 	$(COMPOSE) logs -f --tail=100
@@ -41,11 +49,13 @@ test-web: ## Frontend tests
 	$(NODE) npm test
 
 lint: ## Lint backend and frontend
-	$(UV) ruff check . && $(UV) ruff format --check .
+	$(UV) ruff check .
+	$(UV) ruff format --check .
 	$(NODE) npx biome check .
 
 format: ## Auto-format backend and frontend
-	$(UV) ruff check --fix . && $(UV) ruff format .
+	$(UV) ruff check --fix .
+	$(UV) ruff format .
 	$(NODE) npx biome check --write .
 
 types: ## Type-check backend and frontend

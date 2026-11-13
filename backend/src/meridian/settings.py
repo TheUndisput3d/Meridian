@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import os
+from decimal import Decimal
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
+from dotenv import dotenv_values
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -33,6 +37,14 @@ class Settings(BaseSettings):
 
     public_base_url: str = "http://localhost:8080"
 
+    # IANA timezone used for "today", working hours and dates until the owner sets a profile.
+    owner_timezone: str = "UTC"
+
+    # Spending caps for paid model providers (USD). Enforced before every paid call.
+    budget_per_run_usd: Decimal = Decimal("0.50")
+    budget_daily_usd: Decimal = Decimal("2.00")
+    budget_monthly_usd: Decimal = Decimal("20.00")
+
     @model_validator(mode="after")
     def _require_real_secret_outside_dev(self) -> Settings:
         secret = self.secret_key.get_secret_value()
@@ -44,6 +56,24 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def asyncpg_dsn(self) -> str:
+        """The database URL in plain libpq form, for raw asyncpg connections (LISTEN)."""
+        return self.database_url.get_secret_value().replace("postgresql+asyncpg://", "postgresql://", 1)
+
+    def provider_env(self) -> dict[str, str]:
+        """Environment used to find model provider credentials: .env values, overridden by the process env."""
+        values: dict[str, str] = {}
+        if self.environment != "test" and Path(".env").is_file():
+            values.update({k: v for k, v in dotenv_values(".env").items() if v is not None})
+        values.update(os.environ)
+        return values
+
+    @property
+    def allow_paid_models(self) -> bool:
+        """Tests can never call a paid provider, whatever keys happen to be in the environment."""
+        return self.environment != "test"
 
 
 @lru_cache
