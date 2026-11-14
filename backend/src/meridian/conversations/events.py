@@ -12,6 +12,7 @@ import contextlib
 import time
 import uuid
 from collections import defaultdict
+from collections.abc import Iterator
 from typing import Any
 
 import asyncpg
@@ -122,15 +123,39 @@ class EventHub:
         for event in self._waiters.get(payload, ()):
             event.set()
 
-    async def wait(self, run_id: uuid.UUID, max_wait: float) -> None:
-        """Return when the run gets a new event, or after ``max_wait`` seconds."""
+    @contextlib.contextmanager
+    def subscribe(self, run_id: uuid.UUID) -> Iterator[Subscription]:
+        """Listen for a run's new events for as long as the block runs.
+
+        The subscription stays registered between waits, so a notification that arrives while the
+        caller is reading events is not lost: call ``arm()`` before reading, then ``wait()``.
+        """
         key = str(run_id)
-        event = asyncio.Event()
-        self._waiters[key].add(event)
+        subscription = Subscription(polling=self._conn is None)
+        self._waiters[key].add(subscription.event)
         try:
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(event.wait(), timeout=max_wait if self._conn else min(max_wait, 1.0))
+            yield subscription
         finally:
-            self._waiters[key].discard(event)
+            self._waiters[key].discard(subscription.event)
             if not self._waiters[key]:
                 self._waiters.pop(key, None)
+
+
+class Subscription:
+    def __init__(self, *, polling: bool) -> None:
+        self.event = asyncio.Event()
+        self._polling = polling
+
+    def arm(self) -> None:
+        """Forget earlier wake-ups. Call before reading events; anything after this wakes ``wait``."""
+        self.event.clear()
+
+    async def wait(self, max_wait: float) -> None:
+        """Return when a new event arrived since ``arm()``, or after ``max_wait`` seconds.
+
+        Without a LISTEN connection (tests, or if it failed), poll every second instead.
+        """
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(
+                self.event.wait(), timeout=min(max_wait, 1.0) if self._polling else max_wait
+            )
