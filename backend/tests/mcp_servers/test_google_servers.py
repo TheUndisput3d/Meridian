@@ -164,3 +164,14 @@ async def test_tasks(source) -> None:
     tasks = (await call(server, "list_tasks", {"list_id": "tl-main"})).structured_content["tasks"]
     assert tasks[0]["title"] == "Send contract feedback to Dana"
     assert tasks[0]["due"] == "2026-12-11"
+
+
+async def test_list_tasks_filters_by_due_window(source) -> None:
+    server = build_tasks_server(source)
+    week = (
+        await call(server, "list_tasks", {"due_after": "2026-12-07", "due_before": "2026-12-13"})
+    ).structured_content["tasks"]
+    assert [t["title"] for t in week] == ["Send contract feedback to Dana"]
+    bad = await call(server, "list_tasks", {"due_before": "Friday"})
+    assert bad.is_error
+    assert "ISO dates" in bad.content[0].text
