@@ -12,6 +12,7 @@ from meridian.agents.tools import ToolOutcome
 from meridian.core.logging import get_logger
 from meridian.llm.types import ToolSpec
 from meridian.mcp_host.host import HostedTool, MCPHost
+from meridian.mcp_host.url_guard import BlockedURL, ensure_public_url
 
 log = get_logger(__name__)
 SEPARATOR = "__"
@@ -93,6 +94,12 @@ class MCPToolBox:
         )
         if hosted is None:
             return ToolOutcome(f"Tool {name} is not available to the {agent} agent.", is_error=True)
+        if hosted.server.public_urls_only and isinstance(arguments.get("url"), str):
+            try:
+                await ensure_public_url(arguments["url"])
+            except BlockedURL as blocked:
+                log.warning("mcp.url_blocked", server=server, tool=tool)
+                return ToolOutcome(str(blocked), is_error=True)
         try:
             result = await self.host.call(server, tool, arguments)
         except TimeoutError:

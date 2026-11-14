@@ -8,6 +8,7 @@
 #                       delimited and marked as data before any model sees it
 #   service_auth:       send the internal service token (first-party servers on the private network)
 #   requires:           integrations that must be connected first (e.g. google)
+#   public_urls_only:   refuse calls whose "url" argument resolves to a private or internal address
 #
 # ${VAR:-default} is expanded from the environment.
 
@@ -39,3 +40,20 @@ servers:
     url: ${MCP_HUB_URL:-http://mcp-hub:8100}/mcp/tasks
     service_auth: true
     requires: [google]
+
+  # Official reference servers (modelcontextprotocol/servers), run as local stdio subprocesses.
+  # They inherit only a minimal environment (PATH, HOME, ...), never model keys or tokens.
+  time:
+    title: Time
+    transport: stdio
+    command: ${MCP_PYTHON:-python}
+    args: [-m, mcp_server_time]
+    trust: trusted
+  fetch:
+    title: Web fetch
+    transport: stdio
+    command: ${MCP_PYTHON:-python}
+    args: [-m, mcp_server_fetch]
+    trust: trusted
+    untrusted_content: true
+    public_urls_only: true
