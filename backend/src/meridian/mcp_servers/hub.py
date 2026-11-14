@@ -2,18 +2,22 @@
 
 Runs as its own process with deliberately little privilege: it has no database credentials, no model
 keys and no app secret. Callers must present the internal service token. In demo mode Google is an
-in-memory FakeGoogle; in real mode it fetches a short-lived access token per call (added with OAuth).
+in-memory FakeGoogle; in real mode it calls Google's REST APIs with a short-lived access token that it
+asks the API for (the refresh token never leaves the API's encrypted vault).
 
     python -m meridian.mcp_servers.hub
 """
 
 from __future__ import annotations
 
+import asyncio
 import hmac
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any, Literal
 
+import httpx
 import uvicorn
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
@@ -28,6 +32,7 @@ from meridian.core.logging import configure_logging, get_logger
 from meridian.google.client import GoogleClient
 from meridian.google.fake import FakeGoogle
 from meridian.google.models import GoogleError
+from meridian.google.rest import RestGoogle
 from meridian.mcp_servers.calendar import build_calendar_server
 from meridian.mcp_servers.common import GoogleSource
 from meridian.mcp_servers.contacts import build_contacts_server
@@ -45,6 +50,8 @@ class HubSettings(BaseSettings):
 
     mcp_service_token: SecretStr = Field(min_length=32)
     google_mode: Literal["demo", "real"] = "real"
+    # Where to ask for Google access tokens in real mode.
+    api_url: str = "http://api:8000"
     # Host headers the hub answers to (DNS-rebinding protection).
     mcp_allowed_hosts: list[str] = ["mcp-hub:8100", "localhost:8100", "127.0.0.1:8100"]
     host: str = "0.0.0.0"  # noqa: S104 - listens on the private compose network only
@@ -53,7 +60,34 @@ class HubSettings(BaseSettings):
     log_json: bool = False
 
 
-def google_source(settings: HubSettings) -> GoogleSource:
+class ApiTokenProvider:
+    """Short-lived Google access tokens from the API's vault, cached until shortly before expiry."""
+
+    def __init__(self, http: httpx.AsyncClient, api_url: str, service_token: str) -> None:
+        self._http = http
+        self._url = f"{api_url.rstrip('/')}/api/internal/google/access-token"
+        self._auth = {"Authorization": f"Bearer {service_token}"}
+        self._cached: tuple[str, float] | None = None
+        self._lock = asyncio.Lock()
+
+    async def __call__(self) -> str:
+        async with self._lock:
+            if self._cached and self._cached[1] > time.time():
+                return self._cached[0]
+            try:
+                response = await self._http.post(self._url, headers=self._auth, timeout=20)
+            except httpx.HTTPError as error:
+                raise GoogleError(f"Could not reach the Meridian API: {type(error).__name__}") from error
+            if response.status_code == 409:
+                raise GoogleError(response.json().get("detail") or "Google is not connected", reconnect=True)
+            if response.status_code != 200:
+                raise GoogleError(f"Could not get a Google access token (HTTP {response.status_code})")
+            body = response.json()
+            self._cached = (body["access_token"], float(body["expires_at"]))
+            return self._cached[0]
+
+
+def google_source(settings: HubSettings, http: httpx.AsyncClient | None = None) -> GoogleSource:
     if settings.google_mode == "demo":
         demo = FakeGoogle()
 
@@ -62,10 +96,14 @@ def google_source(settings: HubSettings) -> GoogleSource:
 
         return get_demo
 
-    async def not_connected() -> GoogleClient:
-        raise GoogleError("Google is not connected", reconnect=True)
+    http = http or httpx.AsyncClient()
+    tokens = ApiTokenProvider(http, settings.api_url, settings.mcp_service_token.get_secret_value())
+    real = RestGoogle(tokens, http)
 
-    return not_connected
+    async def get_real() -> GoogleClient:
+        return real
+
+    return get_real
 
 
 def build_servers(google: GoogleSource) -> dict[str, MCPServer]:

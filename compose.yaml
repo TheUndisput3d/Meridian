@@ -61,12 +61,14 @@ services:
 
   # First-party MCP servers (Gmail, Calendar, Contacts, Tasks) at http://mcp-hub:8100/mcp/<name>.
   # Deliberately gets only what it needs: no .env, no database, no model keys, no app secret.
+  # In real mode it asks the API for short-lived Google access tokens; refresh tokens stay in the API.
   mcp-hub:
     image: meridian-backend:local
     command: ["python", "-m", "meridian.mcp_servers.hub"]
     environment:
       MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?set MCP_SERVICE_TOKEN in .env (make env generates it)}
       GOOGLE_MODE: ${GOOGLE_MODE:-real}
+      API_URL: http://api:8000
       LOG_JSON: "true"
     depends_on:
       migrate:

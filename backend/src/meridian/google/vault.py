@@ -55,6 +55,13 @@ def _aad(email: str) -> str:
     return f"google:refresh:{email}"
 
 
+async def google_connected(db: Database) -> bool:
+    """Whether a usable Google grant is stored (cheap; for deciding which tools to offer)."""
+    async with db.session() as session:
+        status = await session.scalar(select(GoogleAccount.status))
+    return status == "connected"
+
+
 class GoogleVault:
     def __init__(
         self, db: Database, cipher: TokenCipher, client: OAuthClient | None, http: httpx.AsyncClient
@@ -92,8 +99,7 @@ class GoogleVault:
             )
 
     async def is_connected(self) -> bool:
-        status = await self.status()
-        return status is not None and status.status == "connected"
+        return await google_connected(self.db)
 
     async def access_token(self) -> tuple[str, float]:
         """A valid access token and its expiry; GoogleError(reconnect=True) if the grant is gone."""

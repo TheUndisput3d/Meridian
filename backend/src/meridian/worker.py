@@ -10,6 +10,7 @@ from meridian.conversations.routes import AGENT_RUN_JOB
 from meridian.core.db import Database
 from meridian.core.logging import configure_logging
 from meridian.core.worker import Worker
+from meridian.google.vault import google_connected
 from meridian.llm.catalog import default_config_dir, get_catalog
 from meridian.mcp_host.factory import mcp_toolbox_factory
 from meridian.settings import get_settings
@@ -23,7 +24,7 @@ async def main() -> None:
     token = settings.mcp_service_token.get_secret_value() if settings.mcp_service_token else None
 
     async def google_ready() -> bool:
-        return settings.google_mode == "demo"
+        return settings.google_mode == "demo" or await google_connected(db)
 
     toolbox = mcp_toolbox_factory(
         default_config_dir() / "mcp_servers.yaml", env, service_token=token, checks={"google": google_ready}
