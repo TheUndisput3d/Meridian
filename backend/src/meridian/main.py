@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
+from mcp.server.mcpserver import MCPServer
 
 from meridian import __version__
 from meridian.auth.routes import router as auth_router
@@ -18,6 +19,8 @@ from meridian.core.logging import configure_logging
 from meridian.google.routes import internal as google_internal_router
 from meridian.google.routes import router as google_router
 from meridian.google.vault import GoogleVault
+from meridian.google.workspace import router as workspace_router
+from meridian.mcp_host.hub_client import HubClient
 from meridian.settings import Settings, get_settings
 
 
@@ -26,10 +29,13 @@ def create_app(
     database: Database | None = None,
     *,
     google_http: httpx.AsyncClient | None = None,
+    mcp_in_process: dict[str, MCPServer] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     if google_http is not None and settings.environment != "test":
         raise ValueError("Injecting a Google HTTP client is only allowed in tests")
+    if mcp_in_process is not None and settings.environment != "test":
+        raise ValueError("In-process MCP servers are only allowed in tests")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -43,6 +49,11 @@ def create_app(
         http = google_http or httpx.AsyncClient(timeout=20)
         app.state.google_vault = GoogleVault(
             app.state.database, settings.token_cipher(), settings.google_oauth_client(), http
+        )
+        app.state.hub_client = HubClient(
+            settings.mcp_hub_url,
+            settings.mcp_service_token.get_secret_value() if settings.mcp_service_token else None,
+            in_process=mcp_in_process,
         )
         try:
             yield
@@ -67,6 +78,7 @@ def create_app(
     app.include_router(chat_router)
     app.include_router(google_router)
     app.include_router(google_internal_router)
+    app.include_router(workspace_router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:
