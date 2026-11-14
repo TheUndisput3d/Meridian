@@ -12,6 +12,9 @@ from dotenv import dotenv_values
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from meridian.core.crypto import TokenCipher
+from meridian.google.oauth import OAuthClient
+
 Environment = Literal["development", "test", "demo", "production"]
 
 # Deliberately public: only accepted in development/test, rejected by the validator below.
@@ -43,6 +46,12 @@ class Settings(BaseSettings):
     # Google: "real" uses the connected account; "demo" uses the built-in FakeGoogle persona.
     google_mode: Literal["demo", "real"] = "real"
 
+    # Google OAuth client ("Web application") from Google Cloud Console; see docs/google-setup.md.
+    google_client_id: str = ""
+    google_client_secret: SecretStr | None = None
+    # Encrypts stored Google refresh tokens: 32 bytes, url-safe base64 (`make env` generates it).
+    token_encryption_key: SecretStr | None = None
+
     # The first-party MCP servers (see config/mcp_servers.yaml) and the token that authorises callers.
     mcp_hub_url: str = "http://mcp-hub:8100"
     mcp_service_token: SecretStr | None = None
@@ -58,7 +67,30 @@ class Settings(BaseSettings):
         weak = secret == _DEV_SECRET or len(secret) < 32
         if self.environment in {"production", "demo"} and weak:
             raise ValueError("SECRET_KEY must be set to a random value of at least 32 characters")
+        if self.environment == "production" and self.token_encryption_key is None:
+            raise ValueError("TOKEN_ENCRYPTION_KEY must be set (make env generates one)")
         return self
+
+    @property
+    def google_redirect_uri(self) -> str:
+        return f"{self.public_base_url.rstrip('/')}/api/google/callback"
+
+    @property
+    def google_oauth_configured(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
+    def google_oauth_client(self) -> OAuthClient | None:
+        if not self.google_client_id or self.google_client_secret is None:
+            return None
+        return OAuthClient(
+            self.google_client_id, self.google_client_secret.get_secret_value(), self.google_redirect_uri
+        )
+
+    def token_cipher(self) -> TokenCipher:
+        if self.token_encryption_key is not None:
+            return TokenCipher.from_text(self.token_encryption_key.get_secret_value())
+        # Development and tests only (production requires an explicit key, checked above).
+        return TokenCipher.derived(self.secret_key.get_secret_value(), "token-encryption")
 
     @property
     def is_production(self) -> bool:

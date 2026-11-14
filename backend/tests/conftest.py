@@ -57,7 +57,10 @@ async def clean_database(database):
 
     async with database.session() as session:
         await session.execute(
-            text("TRUNCATE users, sessions, usage_ledger, jobs, conversations RESTART IDENTITY CASCADE")
+            text(
+                "TRUNCATE users, sessions, usage_ledger, jobs, conversations, google_accounts "
+                "RESTART IDENTITY CASCADE"
+            )
         )
     return database
 
