@@ -7,6 +7,7 @@ import {
   useNavigate,
 } from "@tanstack/react-router";
 import { Construction } from "lucide-react";
+import { useCallback } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { AppShell } from "@/components/shell/app-shell";
 import { NAV_SECTIONS } from "@/components/shell/nav";
@@ -14,6 +15,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { useMe } from "@/features/auth/api";
 import { LoginPage } from "@/features/auth/login-page";
 import { ConversationPage, NewChatPage } from "@/features/chat/chat-page";
+import { CalendarPage } from "@/features/google/calendar-page";
+import { InboxPage } from "@/features/google/inbox-page";
+import { TasksPage } from "@/features/google/tasks-page";
+import { SettingsPage, type SettingsSearch } from "@/features/settings/settings-page";
 
 function AuthGate() {
   const me = useMe();
@@ -50,8 +55,34 @@ const conversationRoute = createRoute({
   },
 });
 
+const inboxRoute = createRoute({ getParentRoute: () => appRoute, path: "/inbox", component: InboxPage });
+const calendarRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/calendar",
+  component: CalendarPage,
+});
+const tasksRoute = createRoute({ getParentRoute: () => appRoute, path: "/tasks", component: TasksPage });
+
+const settingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/settings",
+  validateSearch: (search: Record<string, unknown>): SettingsSearch => ({
+    google: typeof search.google === "string" ? search.google : undefined,
+    google_error: typeof search.google_error === "string" ? search.google_error : undefined,
+  }),
+  component: function Settings() {
+    const search = settingsRoute.useSearch();
+    const navigate = useNavigate();
+    const clear = useCallback(() => navigate({ to: "/settings", search: {}, replace: true }), [navigate]);
+    return <SettingsPage search={search} onSeen={clear} />;
+  },
+});
+
+const pageRoutes = [inboxRoute, calendarRoute, tasksRoute, settingsRoute];
+const BUILT = new Set(["/inbox", "/calendar", "/tasks", "/settings"]);
+
 const placeholderRoutes = NAV_SECTIONS.flatMap((s) => s.items)
-  .filter((item) => item.to !== "/")
+  .filter((item) => item.to !== "/" && !BUILT.has(item.to))
   .map((item) =>
     createRoute({
       getParentRoute: () => appRoute,
@@ -67,7 +98,7 @@ const placeholderRoutes = NAV_SECTIONS.flatMap((s) => s.items)
   );
 
 const routeTree = rootRoute.addChildren([
-  appRoute.addChildren([chatRoute, conversationRoute, ...placeholderRoutes]),
+  appRoute.addChildren([chatRoute, conversationRoute, ...pageRoutes, ...placeholderRoutes]),
 ]);
 
 export function buildRouter(queryClient: QueryClient) {
