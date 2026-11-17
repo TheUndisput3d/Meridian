@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -31,6 +32,14 @@ from meridian.settings import Settings
 log = get_logger(__name__)
 HISTORY_MESSAGES = 20
 
+# Opens the tools for one run (an MCP host session) and closes them afterwards.
+ToolBoxFactory = Callable[[], AbstractAsyncContextManager[ToolBox]]
+
+
+@asynccontextmanager
+async def no_tools() -> AsyncIterator[ToolBox]:
+    yield NoTools()
+
 
 class RunCancelledError(Exception):
     pass
@@ -43,14 +52,14 @@ class AgentRunner:
         settings: Settings,
         catalog: Catalog,
         *,
-        tools: ToolBox | None = None,
+        toolbox: ToolBoxFactory = no_tools,
         adapters: Mapping[str, Adapter] | None = None,
         env: Mapping[str, str] | None = None,
     ) -> None:
         self.db = db
         self.settings = settings
         self.catalog = catalog
-        self.tools = tools or NoTools()
+        self.toolbox = toolbox
         self.adapters = adapters
         self.env = env if env is not None else settings.provider_env()
 
@@ -71,7 +80,8 @@ class AgentRunner:
 
         recorder = RunRecorder(self.db, run_id)
         try:
-            await self._execute(job, run_id, mode_id, conversation_id, user_message_id, recorder)
+            async with self.toolbox() as tools:
+                await self._execute(job, run_id, mode_id, conversation_id, user_message_id, recorder, tools)
         except Exception as error:
             # Unexpected failure: retry the job if attempts remain, otherwise fail the run visibly.
             if job.attempts >= job.max_attempts:
@@ -90,6 +100,7 @@ class AgentRunner:
         conversation_id: uuid.UUID,
         user_message_id: uuid.UUID,
         recorder: RunRecorder,
+        tools: ToolBox,
     ) -> None:
         mode = self.catalog.mode(mode_id)
         history, user_text = await self._history(conversation_id, user_message_id)
@@ -114,7 +125,7 @@ class AgentRunner:
         ctx = RunContext(
             gateway=gateway,
             recorder=recorder,
-            tools=self.tools,
+            tools=tools,
             limits=limits,
             now=datetime.now(UTC).replace(microsecond=0),
             timezone=self.settings.owner_timezone,

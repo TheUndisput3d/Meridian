@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, select
 
 from meridian.api.deps import AppSettings, CurrentUser, DbSession
-from meridian.conversations.events import EventHub, events_after
+from meridian.conversations.events import EventHub, Subscription, events_after
 from meridian.conversations.models import RUN_TERMINAL, ChatMessage, Conversation, Run
 from meridian.core import jobs
 from meridian.core.errors import AppError
@@ -262,7 +262,14 @@ async def stream_run_events(
     async def generate() -> AsyncIterator[str]:
         nonlocal cursor
         yield "retry: 2000\n\n"
+        with hub.subscribe(run_id) as subscription:
+            async for chunk in follow(subscription):
+                yield chunk
+
+    async def follow(subscription: Subscription) -> AsyncIterator[str]:
+        nonlocal cursor
         while True:
+            subscription.arm()
             events = await events_after(database, run_id, cursor)
             for event in events:
                 cursor = event.seq
@@ -279,7 +286,7 @@ async def stream_run_events(
                 run.status in RUN_TERMINAL and not await events_after(database, run_id, cursor)
             ):
                 return
-            await hub.wait(run_id, KEEPALIVE_SECONDS)
+            await subscription.wait(KEEPALIVE_SECONDS)
             yield ": keepalive\n\n"
 
     return StreamingResponse(

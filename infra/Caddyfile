@@ -15,6 +15,11 @@
 		-Server
 	}
 
+	# Internal endpoints are for containers on the private network only.
+	handle /api/internal/* {
+		respond 404
+	}
+
 	handle /api/* {
 		reverse_proxy api:8000 {
 			flush_interval -1

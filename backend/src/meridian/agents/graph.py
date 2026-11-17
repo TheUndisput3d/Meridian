@@ -225,7 +225,7 @@ async def plan_node(state: State, runtime: Runtime[RunContext]) -> dict[str, Any
             "orchestrator",
             ChatRequest(
                 model="",
-                system=prompt("planner").format(specialists=listing),
+                system=prompt("planner").replace("{specialists}", listing),
                 messages=messages,
                 output_schema=("Plan", schema),
                 max_tokens=1024,

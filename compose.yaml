@@ -9,6 +9,7 @@ x-backend: &backend
   environment:
     DATABASE_URL: postgresql+asyncpg://meridian:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/meridian
     OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434/v1}
+    GOOGLE_MODE: ${GOOGLE_MODE:-real}
   extra_hosts:
     - "host.docker.internal:host-gateway"  # reach an Ollama running on the host
   restart: unless-stopped
@@ -51,10 +52,35 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      mcp-hub:
+        condition: service_healthy
     healthcheck:
       disable: true
     stop_grace_period: 30s
     mem_limit: 768m
+
+  # First-party MCP servers (Gmail, Calendar, Contacts, Tasks) at http://mcp-hub:8100/mcp/<name>.
+  # Deliberately gets only what it needs: no .env, no database, no model keys, no app secret.
+  # In real mode it asks the API for short-lived Google access tokens; refresh tokens stay in the API.
+  mcp-hub:
+    image: meridian-backend:local
+    command: ["python", "-m", "meridian.mcp_servers.hub"]
+    environment:
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?set MCP_SERVICE_TOKEN in .env (make env generates it)}
+      GOOGLE_MODE: ${GOOGLE_MODE:-real}
+      API_URL: http://api:8000
+      LOG_JSON: "true"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully  # ensures the shared image has been built
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
+    mem_limit: 256m
+    restart: unless-stopped
 
   # Local open-source models. Enabled with COMPOSE_PROFILES=local-llm (make up MODE=open-local).
   ollama:

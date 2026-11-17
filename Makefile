@@ -12,7 +12,7 @@ ifeq ($(GPU),1)
 COMPOSE := docker compose -f compose.yaml -f compose.gpu.yaml
 endif
 
-.PHONY: help env up down logs ps build test test-unit test-backend test-web lint format types check clean
+.PHONY: help env up up-demo down logs ps build test test-unit test-backend test-web lint format types check clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -21,8 +21,15 @@ env: ## Create .env from .env.example with freshly generated secrets (never over
 	@if [ -f .env ]; then echo ".env already exists; leaving it alone"; exit 0; fi; \
 	secret=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))'); \
 	pgpass=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))'); \
-	sed -e "s|^SECRET_KEY=.*|SECRET_KEY=$$secret|" -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$$pgpass|" .env.example > .env; \
+	mcptoken=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))'); \
+	enckey=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))'); \
+	sed -e "s|^SECRET_KEY=.*|SECRET_KEY=$$secret|" -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$$pgpass|" \
+	    -e "s|^MCP_SERVICE_TOKEN=.*|MCP_SERVICE_TOKEN=$$mcptoken|" \
+	    -e "s|^TOKEN_ENCRYPTION_KEY=.*|TOKEN_ENCRYPTION_KEY=$$enckey|" .env.example > .env; \
 	chmod 600 .env; echo "Wrote .env with generated secrets"
+
+up-demo: ## Start with the built-in demo Google account (no OAuth needed)
+	GOOGLE_MODE=demo $(MAKE) up
 
 up: env ## Build and start the stack at http://localhost:8080
 	$(COMPOSE) up -d --build --wait
