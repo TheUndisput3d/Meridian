@@ -8,9 +8,10 @@ your own Gmail and Google Calendar after you approve it with one click.
 It runs at full strength on Claude or OpenAI models, or entirely on open-source models (local via Ollama,
 or hosted) when you'd rather not pay, with an accuracy trade-off measured by its own eval harness.
 
-> **Status: early development (milestone M1 of 8, v0.1.0).** The multi-agent core runs end to end: chat,
-> model modes, streaming agent runs and spending caps. The MCP tool servers and Google integration come
-> next; see the [roadmap](#roadmap). This README only claims what currently runs.
+> **Status: early development (milestone M2 of 8, v0.2.0).** The agents read your Gmail, Calendar,
+> Contacts and Tasks through MCP servers, and you can browse them in the app. Sending email and booking
+> meetings (with one-click approval) is the next milestone; see the [roadmap](#roadmap). This README only
+> claims what currently runs.
 
 ![Chat answered by a local Qwen3 model, with the models, tokens, cost and time used](docs/images/chat.png)
 
@@ -26,16 +27,30 @@ or hosted) when you'd rather not pay, with an accuracy trade-off measured by its
 - **Chat with a multi-agent runtime** (LangGraph): an orchestrator delegates to specialist agents (people,
   mail, calendar, tasks, knowledge, memory, research) that run in parallel. Frontier models use an
   agentic strategy; small local models use a scaffolded plan → specialists → compose strategy.
-  Specialists only appear once they have tools, so until the MCP servers land (M2) the orchestrator
-  answers directly, except Research, which uses the provider's own web search in paid modes.
+  Each specialist only sees its own MCP tools.
 - **Model modes** from `config/models.yaml` and `config/modes.yaml`, with three provider adapters: Anthropic
   Messages API, OpenAI Responses API and OpenAI-compatible Chat Completions (Ollama, vLLM, OpenRouter, …).
   Paid modes appear only when their key is set, and the picker says which key is missing.
 - **Durable, streamed runs.** Messages start jobs in a Postgres queue; a separate worker runs the agents;
   every event is persisted and streamed over resumable SSE, so the live agent timeline survives reloads.
   Stop cancels a run between model calls.
+- **MCP tool layer.** Gmail, Calendar, Contacts and Tasks are first-party MCP servers (official Python SDK,
+  Streamable HTTP, tool annotations, structured output) served by an authenticated `mcp-hub`; the
+  official `time` and `fetch` servers run over stdio, with an SSRF guard on fetch. See
+  [ADR-003](docs/adr/003-mcp-tool-layer.md).
+- **Google, connected properly.** OAuth with PKCE, minimal scopes (`gmail.modify`, never full mail
+  access), the refresh token AES-GCM encrypted at rest, revoke on disconnect, and a visible "reconnect"
+  state when Google drops the grant. The MCP hub only ever gets short-lived access tokens.
+  Setup: [docs/google-setup.md](docs/google-setup.md).
+- **Inbox, Calendar and Tasks screens** that read through the same MCP servers as the agents.
+- **Demo mode** (`make up-demo`): a simulated Google account with a realistic inbox, calendar, contacts
+  (including ambiguous names) and a prompt-injection email, so you can try everything without OAuth.
 - **Spending caps** per run, per day and per month, enforced before every paid call with a reserve/settle
   ledger; each answer shows the models used, tokens, cost and time.
+![Inbox read through the Gmail MCP server, in demo mode](docs/images/inbox.png)
+
+![Week view of the calendar](docs/images/calendar.png)
+
 ## Quick start
 
 Requirements: Docker with Compose v2, `make`, Python 3 (only to generate secrets).
@@ -46,6 +61,10 @@ open http://localhost:8080
 ```
 
 The first visit asks you to create the owner account. `make down` stops the stack (data is kept).
+
+**Try it without a Google account:** `make up-demo` (add `MODE=open-local` for a local model) uses a
+simulated Google account. **Connect your own:** follow [docs/google-setup.md](docs/google-setup.md), then
+Settings → Connections → Connect Google.
 
 **Choosing models.** With no keys set, Meridian runs on open-source models:
 
@@ -64,19 +83,17 @@ Claude and OpenAI modes; the spending caps (`BUDGET_*`) apply to them.
 Browser ──▶ Caddy (SPA + /api proxy, security headers)
                │
                ▼
-          FastAPI (auth, chat, approvals, OAuth)  ──▶  Postgres 17 + pgvector
-               │                                       (app data, jobs, events, checkpoints)
-               ▼
-      Agent worker (LangGraph orchestrator + specialist agents)
-               │  MCP (Streamable HTTP)
-               ▼
-      MCP servers: Gmail · Calendar · Contacts · Tasks · Knowledge · Memory · Search
-      + official fetch/time servers + bring-your-own MCP servers
+          FastAPI (auth, chat, OAuth, encrypted token vault)  ──▶  Postgres 17 + pgvector
+               │            ▲ short-lived access tokens          (app data, jobs, events)
+               ▼            │
+      Agent worker ──MCP──▶ mcp-hub: Gmail · Calendar · Contacts · Tasks ──▶ Google APIs (or FakeGoogle)
+      (LangGraph)  ──stdio─▶ official time + fetch servers
 ```
 
-Every tool the agents use is an MCP server. Outward-facing tools (send email, create events) refuse to run
-without a short-lived approval token that the API mints only when you confirm the exact payload. See
-[ADR-001](docs/adr/001-architecture.md) for the reasoning behind the main choices.
+Every tool the agents use is an MCP server; only read-only tools run without confirmation. Coming in M3:
+outward-facing tools (send email, create events) that refuse to run without a short-lived approval token,
+which the API mints only when you confirm the exact payload. See [ADR-001](docs/adr/001-architecture.md)
+and [ADR-003](docs/adr/003-mcp-tool-layer.md).
 
 ## Model modes
 
@@ -116,9 +133,9 @@ Install the git hooks with `uvx pre-commit install`.
 |---|---|
 | **M0** ✅ | Repository, stack, auth, design system, CI |
 | **M1** ✅ | Agent core: LLM gateway with modes (Anthropic, OpenAI, OpenAI-compatible, Ollama), budgets, durable runs with streaming, orchestrator + specialists, chat UI |
-| M2 | MCP host + Gmail/Calendar/Contacts/Tasks MCP servers, Google OAuth with an encrypted token vault, FakeGoogle demo backend |
+| **M2** ✅ | MCP host + Gmail/Calendar/Contacts/Tasks MCP servers, official time/fetch servers, Google OAuth with an encrypted token vault, FakeGoogle demo mode, Inbox/Calendar/Tasks screens |
 | M3 | Confirm cards, signed approval tokens, idempotent executor and reconciler, audit log and undo |
-| M4 | Slot finding, propose-times-by-email workflow, follow-up watcher, daily brief |
+| M4 | Slot finding, Gmail sync, propose-times-by-email workflow, follow-up watcher, daily brief |
 | M5 | Memory, document knowledge base with cited answers, web research |
 | M6 | Reviewer agent, all model modes, bring-your-own MCP servers |
 | M7 | Agent eval harness comparing every mode on a simulated Google account |
