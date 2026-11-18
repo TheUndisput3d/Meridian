@@ -17,16 +17,23 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
+from meridian.google.mime import build_mime
 from meridian.google.models import (
     Attendee,
     BusyInterval,
+    ConflictError,
     Contact,
     Event,
+    EventChanges,
     Message,
     MessageSummary,
+    NewEvent,
+    NewTask,
     NotFoundError,
+    OutgoingMessage,
     Person,
     Profile,
+    SentMessage,
     Task,
     TaskList,
     Thread,
@@ -275,3 +282,119 @@ class FakeGoogle:
             if (list_id is None or t.list_id == list_id) and (include_completed or not t.completed)
         ]
         return sorted(found, key=lambda t: (t.due is None, t.due or date.max, t.title))
+
+    # ------------------------------------------------------------------ writes
+
+    async def send_message(self, message: OutgoingMessage) -> SentMessage:
+        mime = build_mime(message, sender=self._profile.email, sender_name=self._profile.name)
+        self.calls.append(("send_message", message.model_dump()))
+        existing = await self.find_sent(message.message_id)
+        if existing:  # Gmail would happily send a duplicate; the fake records it to catch that in tests.
+            self.calls.append(("duplicate_send", {"message_id": message.message_id}))
+        n = len(self._messages) + 1
+        thread_id = message.thread_id or f"t-sent-{n}"
+        sent = Message(
+            id=f"sent-{n}",
+            thread_id=thread_id,
+            sender=Person(email=self._profile.email, name=self._profile.name),
+            to=[Person(email=a) for a in message.to],
+            cc=[Person(email=a) for a in message.cc],
+            subject=str(mime["Subject"]),
+            snippet=" ".join(message.body.split())[:140],
+            date=datetime.now(UTC),
+            labels=["SENT"],
+            body=message.body,
+            rfc822_message_id=message.message_id,
+        )
+        self._messages.append(sent)
+        return SentMessage(id=sent.id, thread_id=thread_id, rfc822_message_id=message.message_id)
+
+    async def find_sent(self, rfc822_message_id: str) -> SentMessage | None:
+        for m in self._messages:
+            if m.rfc822_message_id == rfc822_message_id and "SENT" in m.labels:
+                return SentMessage(id=m.id, thread_id=m.thread_id, rfc822_message_id=m.rfc822_message_id)
+        return None
+
+    def _find_event(self, event_id: str) -> Event:
+        for e in self._events:
+            if e.id == event_id and e.status != "cancelled":
+                return e
+        raise NotFoundError(f"Event {event_id}")
+
+    async def get_event(self, event_id: str) -> Event:
+        return self._find_event(event_id)
+
+    async def create_event(self, event: NewEvent, *, notify: bool = True) -> Event:
+        self.calls.append(("create_event", {**event.model_dump(mode="json"), "notify": notify}))
+        if any(e.id == event.id for e in self._events):
+            raise ConflictError(f"Event {event.id}")
+        created = Event(
+            id=event.id,
+            title=event.title,
+            start=event.start.astimezone(UTC),
+            end=event.end.astimezone(UTC),
+            location=event.location,
+            description=event.description,
+            attendees=[Attendee(email=self._profile.email, organizer=True, is_self=True, response="accepted")]
+            + [Attendee(email=a) for a in event.attendees],
+            meet_link=f"https://meet.google.com/new-{event.id[:4]}-{event.id[4:8]}"
+            if event.add_meet
+            else None,
+            html_link=f"https://calendar.google.com/calendar/event?eid={event.id}",
+        )
+        self._events.append(created)
+        return created
+
+    async def update_event(self, event_id: str, changes: EventChanges, *, notify: bool = True) -> Event:
+        self.calls.append(
+            ("update_event", {"id": event_id, **changes.model_dump(mode="json"), "notify": notify})
+        )
+        current = self._find_event(event_id)
+        update: dict[str, Any] = {
+            k: v for k, v in changes.model_dump(exclude={"timezone", "attendees"}).items() if v is not None
+        }
+        if changes.attendees is not None:
+            update["attendees"] = [a for a in current.attendees if a.is_self] + [
+                Attendee(email=e) for e in changes.attendees
+            ]
+        updated = current.model_copy(update=update)
+        self._events[self._events.index(current)] = updated
+        return updated
+
+    async def cancel_event(self, event_id: str, *, notify: bool = True) -> None:
+        self.calls.append(("cancel_event", {"id": event_id, "notify": notify}))
+        current = self._find_event(event_id)
+        self._events[self._events.index(current)] = current.model_copy(update={"status": "cancelled"})
+
+    def _find_task(self, list_id: str, task_id: str) -> Task:
+        for t in self._tasks:
+            if t.id == task_id and t.list_id == list_id:
+                return t
+        raise NotFoundError(f"Task {task_id}")
+
+    async def create_task(self, task: NewTask) -> Task:
+        self.calls.append(("create_task", task.model_dump(mode="json")))
+        if task.list_id not in {tl.id for tl in self._task_lists}:
+            raise NotFoundError(f"Task list {task.list_id}")
+        created = Task(
+            id=f"k-new-{len(self._tasks) + 1}",
+            list_id=task.list_id,
+            title=task.title,
+            notes=task.notes,
+            due=task.due,
+        )
+        self._tasks.append(created)
+        return created
+
+    async def set_task_completed(self, list_id: str, task_id: str, completed: bool) -> Task:
+        self.calls.append(("set_task_completed", {"list_id": list_id, "id": task_id, "completed": completed}))
+        current = self._find_task(list_id, task_id)
+        updated = current.model_copy(
+            update={"completed": completed, "completed_at": datetime.now(UTC) if completed else None}
+        )
+        self._tasks[self._tasks.index(current)] = updated
+        return updated
+
+    async def delete_task(self, list_id: str, task_id: str) -> None:
+        self.calls.append(("delete_task", {"list_id": list_id, "id": task_id}))
+        self._tasks.remove(self._find_task(list_id, task_id))

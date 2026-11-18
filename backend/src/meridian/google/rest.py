@@ -18,17 +18,24 @@ from typing import Any
 
 import httpx
 
+from meridian.google.mime import build_mime, to_raw
 from meridian.google.models import (
     Attendee,
     BusyInterval,
+    ConflictError,
     Contact,
     Event,
+    EventChanges,
     GoogleError,
     Message,
     MessageSummary,
+    NewEvent,
+    NewTask,
     NotFoundError,
+    OutgoingMessage,
     Person,
     Profile,
+    SentMessage,
     Task,
     TaskList,
     Thread,
@@ -202,8 +209,10 @@ class RestGoogle:
             raise GoogleError("Google rejected Meridian's access", status=401, reconnect=True)
         if response.status_code == 403 and "insufficient" in message.lower():
             raise GoogleError("Meridian lacks a Google permission it needs", status=403, reconnect=True)
-        if response.status_code == 404:
+        if response.status_code in (404, 410):
             raise NotFoundError("That item")
+        if response.status_code == 409:
+            raise ConflictError("That item")
         if response.status_code == 429:
             raise GoogleError("Google is rate limiting requests; try again in a minute", status=429)
         raise GoogleError(f"{response.status_code} {message}".strip(), status=response.status_code)
@@ -247,6 +256,24 @@ class RestGoogle:
             raise NotFoundError(f"Thread {thread_id}")
         return Thread(id=thread_id, subject=messages[0].subject, messages=messages)
 
+    async def send_message(self, message: OutgoingMessage) -> SentMessage:
+        me = await self.profile()
+        body: dict[str, Any] = {"raw": to_raw(build_mime(message, sender=me.email, sender_name=me.name))}
+        if message.thread_id:
+            body["threadId"] = message.thread_id
+        sent = await self._request("POST", f"{GMAIL}/messages/send", json=body)
+        return SentMessage(id=sent["id"], thread_id=sent["threadId"], rfc822_message_id=message.message_id)
+
+    async def find_sent(self, rfc822_message_id: str) -> SentMessage | None:
+        query = f"in:sent rfc822msgid:{rfc822_message_id.strip('<>')}"
+        listing = await self._request("GET", f"{GMAIL}/messages", params={"q": query, "maxResults": 1})
+        found = listing.get("messages", [])
+        if not found:
+            return None
+        return SentMessage(
+            id=found[0]["id"], thread_id=found[0]["threadId"], rfc822_message_id=rfc822_message_id
+        )
+
     # Calendar ------------------------------------------------------------------------------
 
     async def list_events(self, start: datetime, end: datetime, query: str = "") -> list[Event]:
@@ -282,6 +309,66 @@ class RestGoogle:
             ]
             for email in emails
         }
+
+    async def get_event(self, event_id: str) -> Event:
+        raw = await self._request("GET", f"{CALENDAR}/calendars/primary/events/{event_id}")
+        if raw.get("status") == "cancelled":
+            raise NotFoundError(f"Event {event_id}")
+        return _event(raw)
+
+    async def create_event(self, event: NewEvent, *, notify: bool = True) -> Event:
+        body: dict[str, Any] = {
+            "id": event.id,
+            "summary": event.title,
+            "description": event.description,
+            "location": event.location,
+            "start": {"dateTime": event.start.isoformat(), "timeZone": event.timezone},
+            "end": {"dateTime": event.end.isoformat(), "timeZone": event.timezone},
+            "attendees": [{"email": a} for a in event.attendees],
+        }
+        if event.add_meet:
+            body["conferenceData"] = {
+                "createRequest": {"requestId": event.id, "conferenceSolutionKey": {"type": "hangoutsMeet"}}
+            }
+        params = {"conferenceDataVersion": 1, "sendUpdates": "all" if notify else "none"}
+        try:
+            raw = await self._request(
+                "POST", f"{CALENDAR}/calendars/primary/events", params=params, json=body
+            )
+        except ConflictError as error:
+            raise ConflictError(f"Event {event.id}") from error
+        return _event(raw)
+
+    async def update_event(self, event_id: str, changes: EventChanges, *, notify: bool = True) -> Event:
+        body: dict[str, Any] = {}
+        if changes.title is not None:
+            body["summary"] = changes.title
+        if changes.description is not None:
+            body["description"] = changes.description
+        if changes.location is not None:
+            body["location"] = changes.location
+        for key in ("start", "end"):
+            value = getattr(changes, key)
+            if value is not None:
+                body[key] = {"dateTime": value.isoformat()}
+                if changes.timezone:
+                    body[key]["timeZone"] = changes.timezone
+        if changes.attendees is not None:
+            body["attendees"] = [{"email": a} for a in changes.attendees]
+        raw = await self._request(
+            "PATCH",
+            f"{CALENDAR}/calendars/primary/events/{event_id}",
+            params={"sendUpdates": "all" if notify else "none"},
+            json=body,
+        )
+        return _event(raw)
+
+    async def cancel_event(self, event_id: str, *, notify: bool = True) -> None:
+        await self._request(
+            "DELETE",
+            f"{CALENDAR}/calendars/primary/events/{event_id}",
+            params={"sendUpdates": "all" if notify else "none"},
+        )
 
     # People --------------------------------------------------------------------------------
 
@@ -333,3 +420,18 @@ class RestGoogle:
         tasks = [_task(t, lid) for lid, raw in zip(list_ids, raws, strict=True) for t in raw.get("items", [])]
         tasks = [t for t in tasks if include_completed or not t.completed]
         return sorted(tasks, key=lambda t: (t.due is None, t.due or date.max, t.title))
+
+    async def create_task(self, task: NewTask) -> Task:
+        body: dict[str, Any] = {"title": task.title, "notes": task.notes}
+        if task.due:
+            body["due"] = f"{task.due.isoformat()}T00:00:00.000Z"
+        raw = await self._request("POST", f"{TASKS}/lists/{task.list_id}/tasks", json=body)
+        return _task(raw, task.list_id)
+
+    async def set_task_completed(self, list_id: str, task_id: str, completed: bool) -> Task:
+        body = {"status": "completed"} if completed else {"status": "needsAction", "completed": None}
+        raw = await self._request("PATCH", f"{TASKS}/lists/{list_id}/tasks/{task_id}", json=body)
+        return _task(raw, list_id)
+
+    async def delete_task(self, list_id: str, task_id: str) -> None:
+        await self._request("DELETE", f"{TASKS}/lists/{list_id}/tasks/{task_id}")
