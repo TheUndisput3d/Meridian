@@ -33,14 +33,27 @@ class ProposalError(Exception):
         self.status = status
 
 
+def _nullable(spec: dict[str, Any]) -> bool:
+    types = spec.get("type")
+    if types == "null" or (isinstance(types, list) and "null" in types):
+        return True
+    return any(_nullable(option) for option in spec.get("anyOf", []))
+
+
 def normalise(arguments: dict[str, Any], input_schema: dict[str, Any]) -> dict[str, Any]:
-    """Every parameter the tool declares, with defaults filled in; unknown keys and the token dropped."""
+    """Every parameter the tool declares, with defaults filled in; unknown keys and the token dropped.
+
+    Models often send null for an optional parameter; when the parameter does not accept null, that
+    means "not given", so the default is used (otherwise the approved call would fail validation).
+    """
     properties: dict[str, Any] = input_schema.get("properties", {})
-    return {
-        name: arguments[name] if name in arguments else spec.get("default")
-        for name, spec in properties.items()
-        if name != TOKEN_ARGUMENT
-    }
+    out: dict[str, Any] = {}
+    for name, spec in properties.items():
+        if name == TOKEN_ARGUMENT:
+            continue
+        value = arguments.get(name)
+        out[name] = spec.get("default") if value is None and not _nullable(spec) else value
+    return out
 
 
 def describe(server: str, tool: str, args: dict[str, Any]) -> tuple[str, str]:

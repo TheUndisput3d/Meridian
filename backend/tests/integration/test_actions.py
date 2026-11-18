@@ -103,7 +103,7 @@ async def test_calling_send_creates_a_proposal_and_sends_nothing(box, clean_data
     async with box() as toolbox:
         outcome = await toolbox.call("mail", "gmail__send_email", SEND | {"approval_token": "smuggled"})
         assert not outcome.is_error
-        assert "has NOT been done yet" in outcome.content
+        assert "not done yet" in outcome.content
         assert not [c for c in google.calls if c[0] == "send_message"]
 
         [proposal] = await proposals(clean_database)
@@ -336,3 +336,16 @@ async def test_booking_an_event(api, box, clean_database, servers, google) -> No
         assert result["status"] == "succeeded", result
         assert result["result"]["event"]["id"] == p.id.hex
         assert (await google.get_event(p.id.hex)).meet_link
+
+
+async def test_incomplete_or_malformed_calls_are_sent_back_to_the_agent(box, clean_database) -> None:
+    async with box() as toolbox:
+        missing = await toolbox.call(
+            "calendar", "calendar__create_event", {"title": "Sync", "start": "2027-01-15T14:00", "end": None}
+        )
+        assert missing.is_error
+        assert "missing required parameter(s): end" in missing.content
+        wrong = await toolbox.call("mail", "gmail__send_email", SEND | {"to": "dana@acme.example"})
+        assert wrong.is_error
+        assert "to" in wrong.content
+        assert await proposals(clean_database) == []

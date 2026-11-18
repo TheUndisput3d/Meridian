@@ -6,9 +6,10 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+import jsonschema
 from mcp.types import CallToolResult, TextContent
 
-from meridian.actions.proposals import NewProposal
+from meridian.actions.proposals import NewProposal, normalise
 from meridian.actions.sink import ActionSink
 from meridian.agents.tools import ToolOutcome
 from meridian.core.logging import get_logger
@@ -42,6 +43,25 @@ def _prune(value: Any) -> Any:
     if isinstance(value, list):
         return [_prune(v) for v in value]
     return value
+
+
+def invalid_arguments(arguments: dict[str, Any], input_schema: dict[str, Any]) -> str | None:
+    """The first schema violation in a proposed call (after normalisation), or None."""
+    schema = {
+        **input_schema,
+        "properties": {k: v for k, v in input_schema.get("properties", {}).items() if k != TOKEN_ARGUMENT},
+    }
+    schema["required"] = [r for r in input_schema.get("required", []) if r != TOKEN_ARGUMENT]
+    missing = [r for r in schema["required"] if arguments.get(r) is None]
+    if missing:
+        return f"missing required parameter(s): {', '.join(missing)}"
+    error = jsonschema.exceptions.best_match(
+        jsonschema.Draft202012Validator(schema).iter_errors(normalise(arguments, input_schema))
+    )
+    if error is None:
+        return None
+    where = ".".join(str(p) for p in error.absolute_path)
+    return f"{where}: {error.message}" if where else error.message
 
 
 def render(result: CallToolResult, *, server: str, untrusted: bool) -> ToolOutcome:
@@ -161,6 +181,12 @@ class MCPToolBox:
             return ToolOutcome(
                 "This action needs the owner's approval, which is not available here.", is_error=True
             )
+        problem = invalid_arguments(arguments, hosted.tool.input_schema)
+        if problem:
+            # Caught now, while the agent can still fix it, not after the owner has approved.
+            return ToolOutcome(
+                f"Invalid arguments: {problem}. Fix them and call the tool again.", is_error=True
+            )
         context: dict[str, Any] = {}
         lookup = CONTEXT_LOOKUPS.get((hosted.server.name, hosted.tool.name))
         if lookup and isinstance(arguments.get(lookup[1]), str):
@@ -187,7 +213,7 @@ class MCPToolBox:
             )
         )
         return ToolOutcome(
-            f"Proposal created and shown to the owner as a card: {proposal.title}. It has NOT been done yet: "
-            "the owner reviews it and confirms with one click. Do not call this tool again for the same "
-            "action. In your report, say what you proposed and that it is waiting for the owner's approval."
+            f"Ready for the owner's approval (not done yet): {proposal.title}. The owner sees it as a card "
+            "and confirms with one click. Do not call this tool again for the same action. In your report, "
+            "say what you prepared and that it is waiting for the owner's approval."
         )

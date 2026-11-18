@@ -60,7 +60,11 @@ async def main() -> None:
             name=f"{base}:agents",
         ),
         Worker(
-            db, {EXECUTE_JOB: executor}, listen_dsn=settings.asyncpg_dsn, lease_seconds=60, name="actions"
+            db,
+            {EXECUTE_JOB: executor},
+            listen_dsn=settings.asyncpg_dsn,
+            lease_seconds=60,
+            name=f"{base}:actions",
         ),
     ]
     loop = asyncio.get_running_loop()
