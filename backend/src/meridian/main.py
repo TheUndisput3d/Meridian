@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from mcp.server.mcpserver import MCPServer
 
 from meridian import __version__
+from meridian.actions.routes import router as actions_router
 from meridian.auth.routes import router as auth_router
 from meridian.conversations.events import EventHub
 from meridian.conversations.routes import router as chat_router
@@ -79,6 +80,7 @@ def create_app(
     app.include_router(google_router)
     app.include_router(google_internal_router)
     app.include_router(workspace_router)
+    app.include_router(actions_router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:

@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     # Google OAuth client ("Web application") from Google Cloud Console; see docs/google-setup.md.
     google_client_id: str = ""
     google_client_secret: SecretStr | None = None
+    # Signs the owner's approval of outward actions for the MCP servers (shared with mcp-hub only).
+    approval_signing_key: SecretStr | None = None
     # Encrypts stored Google refresh tokens: 32 bytes, url-safe base64 (`make env` generates it).
     token_encryption_key: SecretStr | None = None
 
