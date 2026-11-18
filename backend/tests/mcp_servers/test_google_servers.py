@@ -23,18 +23,48 @@ async def call(server, tool: str, args: dict[str, Any]):
         return await client.call_tool(tool, args)
 
 
+# Each tool's approval class, as its annotations declare it. Changing one is a security decision.
+EXPECTED_CLASSES = {
+    "gmail": {"search_messages": "read", "get_thread": "read", "send_email": "outward"},
+    "calendar": {
+        "list_events": "read",
+        "freebusy": "read",
+        "get_event": "read",
+        "create_event": "outward",
+        "update_event": "outward_destructive",
+        "cancel_event": "outward_destructive",
+    },
+    "contacts": {"search_contacts": "read", "resolve_person": "read"},
+    "tasks": {
+        "list_task_lists": "read",
+        "list_tasks": "read",
+        "create_task": "private",
+        "complete_task": "private",
+    },
+}
+
+
+def approval_class(a) -> str:
+    if a.read_only_hint:
+        assert a.open_world_hint is False
+        return "read"
+    if not a.open_world_hint:
+        assert a.destructive_hint is False
+        return "private"
+    return "outward_destructive" if a.destructive_hint else "outward"
+
+
 @pytest.mark.parametrize("name", BUILDERS)
-async def test_every_tool_is_read_only_documented_and_typed(name, source) -> None:
+async def test_every_tool_is_classified_documented_and_typed(name, source) -> None:
     async with Client(BUILDERS[name](source)) as client:
         tools = (await client.list_tools()).tools
-    assert tools
+    assert {t.name: approval_class(t.annotations) for t in tools} == EXPECTED_CLASSES[name]
     for tool in tools:
-        assert tool.annotations is not None
-        assert tool.annotations.read_only_hint is True
-        assert tool.annotations.open_world_hint is False
         assert tool.description, tool.name
         assert len(tool.description) > 30, tool.name
         assert tool.output_schema is not None, tool.name
+        outward = approval_class(tool.annotations).startswith("outward")
+        assert ("approval_token" in tool.input_schema["properties"]) is outward, tool.name
 
 
 @pytest.mark.parametrize(

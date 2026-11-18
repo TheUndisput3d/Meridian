@@ -1,4 +1,4 @@
-"""meridian-tasks: read the owner's Google Tasks."""
+"""meridian-tasks: read and manage the owner's Google Tasks."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel
 
-from meridian.google.models import Task, TaskList
-from meridian.mcp_servers.common import READ_ONLY, GoogleSource, google_errors
+from meridian.google.models import NewTask, Task, TaskList
+from meridian.mcp_servers.common import PRIVATE_WRITE, READ_ONLY, GoogleSource, google_errors
 
 
 class TaskListsResult(BaseModel):
@@ -20,8 +20,16 @@ class TasksResult(BaseModel):
     tasks: list[Task]
 
 
+class TaskResult(BaseModel):
+    task: Task
+
+
 def build_tasks_server(google: GoogleSource) -> MCPServer:
-    server = MCPServer("meridian-tasks", title="Google Tasks", instructions="Read the owner's Google Tasks.")
+    server = MCPServer(
+        "meridian-tasks",
+        title="Google Tasks",
+        instructions="Read and manage the owner's Google Tasks. Changes here are private to the owner.",
+    )
 
     @server.tool(annotations=READ_ONLY)
     async def list_task_lists() -> TaskListsResult:
@@ -57,5 +65,36 @@ def build_tasks_server(google: GoogleSource) -> MCPServer:
                 and (before is None or t.due <= before)
             ]
         return TasksResult(tasks=tasks)
+
+    @server.tool(annotations=PRIVATE_WRITE)
+    async def create_task(title: str, notes: str = "", due: str = "", list_id: str = "") -> TaskResult:
+        """Add a task for the owner. due: optional ISO date like 2026-12-12. list_id: empty for the
+        owner's first (default) list. The owner can undo it from the activity log."""
+        title = title.strip()
+        if not title:
+            raise ToolError("A task needs a title.")
+        try:
+            due_date = date.fromisoformat(due) if due else None
+        except ValueError as error:
+            raise ToolError("due must be an ISO date like 2026-12-12.") from error
+        async with google_errors():
+            client = await google()
+            if not list_id:
+                lists = await client.list_task_lists()
+                if not lists:
+                    raise ToolError("The owner has no task lists.")
+                list_id = lists[0].id
+            task = await client.create_task(
+                NewTask(list_id=list_id, title=title[:1024], notes=notes, due=due_date)
+            )
+        return TaskResult(task=task)
+
+    @server.tool(annotations=PRIVATE_WRITE)
+    async def complete_task(task_id: str, list_id: str, completed: bool = True) -> TaskResult:
+        """Mark a task done (or not done again with completed=false). Ids come from list_tasks."""
+        async with google_errors():
+            client = await google()
+            task = await client.set_task_completed(list_id, task_id, completed)
+        return TaskResult(task=task)
 
     return server
