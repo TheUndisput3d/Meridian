@@ -23,9 +23,11 @@ env: ## Create .env from .env.example with freshly generated secrets (never over
 	pgpass=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))'); \
 	mcptoken=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))'); \
 	enckey=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))'); \
+	approvalkey=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))'); \
 	sed -e "s|^SECRET_KEY=.*|SECRET_KEY=$$secret|" -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$$pgpass|" \
 	    -e "s|^MCP_SERVICE_TOKEN=.*|MCP_SERVICE_TOKEN=$$mcptoken|" \
-	    -e "s|^TOKEN_ENCRYPTION_KEY=.*|TOKEN_ENCRYPTION_KEY=$$enckey|" .env.example > .env; \
+	    -e "s|^TOKEN_ENCRYPTION_KEY=.*|TOKEN_ENCRYPTION_KEY=$$enckey|" \
+	    -e "s|^APPROVAL_SIGNING_KEY=.*|APPROVAL_SIGNING_KEY=$$approvalkey|" .env.example > .env; \
 	chmod 600 .env; echo "Wrote .env with generated secrets"
 
 up-demo: ## Start with the built-in demo Google account (no OAuth needed)

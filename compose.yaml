@@ -69,6 +69,8 @@ services:
       MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?set MCP_SERVICE_TOKEN in .env (make env generates it)}
       GOOGLE_MODE: ${GOOGLE_MODE:-real}
       API_URL: http://api:8000
+      # Without it, outward actions (send, book) are refused; reads still work.
+      APPROVAL_SIGNING_KEY: ${APPROVAL_SIGNING_KEY:-}
       LOG_JSON: "true"
     depends_on:
       migrate:
