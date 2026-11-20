@@ -13,6 +13,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, select
 
+from meridian.actions.models import Proposal
+from meridian.actions.proposals import ProposalOut
 from meridian.api.deps import AppSettings, CurrentUser, DbSession
 from meridian.conversations.events import EventHub, Subscription, events_after
 from meridian.conversations.models import RUN_TERMINAL, ChatMessage, Conversation, Run
@@ -70,6 +72,8 @@ class RunOut(BaseModel):
 class ConversationDetail(ConversationOut):
     messages: list[MessageOut]
     active_run: RunOut | None
+    # Actions proposed in this conversation, newest last; cards attach to messages by run_id.
+    proposals: list[ProposalOut] = []
 
 
 class CreateConversation(BaseModel):
@@ -172,10 +176,14 @@ async def get_conversation(conversation_id: uuid.UUID, _: CurrentUser, db: DbSes
         .order_by(desc(Run.created_at))
         .limit(1)
     )
+    proposals = await db.scalars(
+        select(Proposal).where(Proposal.conversation_id == conversation_id).order_by(Proposal.created_at)
+    )
     return ConversationDetail(
         **_conv(conversation).model_dump(),
         messages=[_msg(m) for m in messages],
         active_run=_run(active) if active else None,
+        proposals=[ProposalOut.of(p) for p in proposals],
     )
 
 

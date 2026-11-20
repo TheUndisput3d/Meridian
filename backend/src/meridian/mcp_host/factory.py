@@ -6,8 +6,9 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 
+from meridian.actions.sink import ActionSink
 from meridian.agents.specs import SPECIALISTS
-from meridian.agents.tools import ToolBox
+from meridian.agents.tools import RunScope, ToolBox
 from meridian.mcp_host.host import MCPHost
 from meridian.mcp_host.registry import ServerConfig, load_servers
 from meridian.mcp_host.toolbox import MCPToolBox
@@ -33,13 +34,19 @@ async def ready_servers(servers: list[ServerConfig], checks: ReadinessChecks) ->
 
 
 def mcp_toolbox_factory(
-    config: Path, env: Mapping[str, str], *, service_token: str | None, checks: ReadinessChecks
-) -> Callable[[], AbstractAsyncContextManager[ToolBox]]:
+    config: Path,
+    env: Mapping[str, str],
+    *,
+    service_token: str | None,
+    checks: ReadinessChecks,
+    actions: Callable[[RunScope], ActionSink] | None = None,
+) -> Callable[[RunScope], AbstractAsyncContextManager[ToolBox]]:
+    """``actions`` makes the run's action sink; without it, tools needing approval are not offered."""
     servers = load_servers(config, env)
 
     @asynccontextmanager
-    async def open_toolbox() -> AsyncIterator[ToolBox]:
+    async def open_toolbox(scope: RunScope) -> AsyncIterator[ToolBox]:
         async with MCPHost(await ready_servers(servers, checks), service_token=service_token) as host:
-            yield MCPToolBox(host, ASSIGNMENTS)
+            yield MCPToolBox(host, ASSIGNMENTS, actions=actions(scope) if actions else None)
 
     return open_toolbox

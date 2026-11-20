@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from meridian.agents.context import RunContext
 from meridian.agents.graph import opening_messages, run_graph
 from meridian.agents.limits import LOCAL_LIMITS, Limits
-from meridian.agents.tools import NoTools, ToolBox
+from meridian.agents.tools import NoTools, RunScope, ToolBox
 from meridian.conversations.events import RunRecorder
 from meridian.conversations.models import RUN_TERMINAL, ChatMessage, Run, RunEvent
 from meridian.core.db import Database
@@ -33,11 +33,11 @@ log = get_logger(__name__)
 HISTORY_MESSAGES = 20
 
 # Opens the tools for one run (an MCP host session) and closes them afterwards.
-ToolBoxFactory = Callable[[], AbstractAsyncContextManager[ToolBox]]
+ToolBoxFactory = Callable[[RunScope], AbstractAsyncContextManager[ToolBox]]
 
 
 @asynccontextmanager
-async def no_tools() -> AsyncIterator[ToolBox]:
+async def no_tools(_: RunScope) -> AsyncIterator[ToolBox]:
     yield NoTools()
 
 
@@ -80,7 +80,8 @@ class AgentRunner:
 
         recorder = RunRecorder(self.db, run_id)
         try:
-            async with self.toolbox() as tools:
+            scope = RunScope(run_id=run_id, conversation_id=conversation_id, emit=recorder.emit)
+            async with self.toolbox(scope) as tools:
                 await self._execute(job, run_id, mode_id, conversation_id, user_message_id, recorder, tools)
         except Exception as error:
             # Unexpected failure: retry the job if attempts remain, otherwise fail the run visibly.

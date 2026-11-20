@@ -3,6 +3,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
+import { ProposalCard } from "@/features/actions/proposal-card";
+import type { Proposal } from "@/features/actions/types";
 import { cn } from "@/lib/utils";
 import { AgentTimeline } from "./agent-timeline";
 import { AGENTS, formatMs } from "./agents";
@@ -94,12 +96,30 @@ function MessageFooter({ meta, content }: { meta: MessageMeta; content: string }
   );
 }
 
-export function AssistantMessage({ message }: { message: ChatMessage }) {
+function Proposals({ proposals }: { proposals: Proposal[] }) {
+  if (proposals.length === 0) return null;
+  return (
+    <div className="space-y-3">
+      {proposals.map((p) => (
+        <ProposalCard key={p.id} proposal={p} />
+      ))}
+    </div>
+  );
+}
+
+export function AssistantMessage({
+  message,
+  proposals = [],
+}: {
+  message: ChatMessage;
+  proposals?: Proposal[];
+}) {
   const { meta, content } = message;
   return (
     <AssistantFrame label="Meridian">
       <AgentTimeline entries={timelineFromMeta(meta.timeline)} />
       {content && <Markdown>{content}</Markdown>}
+      <Proposals proposals={proposals} />
       {meta.error && <ErrorCallout error={meta.error} />}
       {meta.cancelled && (
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -143,6 +163,7 @@ export function LiveAssistantMessage({ run }: { run: RunState }) {
       )}
       {waiting && <Thinking label={thinkingLabel} />}
       {run.answer && <Markdown className={cn(working && "streaming")}>{run.answer}</Markdown>}
+      <Proposals proposals={run.proposals} />
       {run.error && <ErrorCallout error={run.error} />}
       {run.phase === "cancelled" && (
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground">

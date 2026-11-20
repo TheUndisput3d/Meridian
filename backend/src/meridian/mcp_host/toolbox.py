@@ -6,13 +6,17 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+import jsonschema
 from mcp.types import CallToolResult, TextContent
 
+from meridian.actions.proposals import NewProposal, normalise
+from meridian.actions.sink import ActionSink
 from meridian.agents.tools import ToolOutcome
 from meridian.core.logging import get_logger
 from meridian.llm.types import ToolSpec
 from meridian.mcp_host.host import HostedTool, MCPHost
 from meridian.mcp_host.url_guard import BlockedURL, ensure_public_url
+from meridian.mcp_servers.approval import TOKEN_ARGUMENT
 
 log = get_logger(__name__)
 SEPARATOR = "__"
@@ -41,6 +45,25 @@ def _prune(value: Any) -> Any:
     return value
 
 
+def invalid_arguments(arguments: dict[str, Any], input_schema: dict[str, Any]) -> str | None:
+    """The first schema violation in a proposed call (after normalisation), or None."""
+    schema = {
+        **input_schema,
+        "properties": {k: v for k, v in input_schema.get("properties", {}).items() if k != TOKEN_ARGUMENT},
+    }
+    schema["required"] = [r for r in input_schema.get("required", []) if r != TOKEN_ARGUMENT]
+    missing = [r for r in schema["required"] if arguments.get(r) is None]
+    if missing:
+        return f"missing required parameter(s): {', '.join(missing)}"
+    error = jsonschema.exceptions.best_match(
+        jsonschema.Draft202012Validator(schema).iter_errors(normalise(arguments, input_schema))
+    )
+    if error is None:
+        return None
+    where = ".".join(str(p) for p in error.absolute_path)
+    return f"{where}: {error.message}" if where else error.message
+
+
 def render(result: CallToolResult, *, server: str, untrusted: bool) -> ToolOutcome:
     if result.structured_content is not None and not result.is_error:
         text = json.dumps(
@@ -58,34 +81,62 @@ def render(result: CallToolResult, *, server: str, untrusted: bool) -> ToolOutco
     return ToolOutcome(text, is_error=bool(result.is_error))
 
 
+# For a proposal card: the read-only lookup that shows what a change applies to.
+CONTEXT_LOOKUPS = {
+    ("calendar", "update_event"): ("get_event", "event_id", "event"),
+    ("calendar", "cancel_event"): ("get_event", "event_id", "event"),
+}
+
+
+def _without_token(schema: dict[str, Any]) -> dict[str, Any]:
+    schema = normalise_schema(schema)
+    properties = {k: v for k, v in schema.get("properties", {}).items() if k != TOKEN_ARGUMENT}
+    required = [r for r in schema.get("required", []) if r != TOKEN_ARGUMENT]
+    return {**schema, "properties": properties, **({"required": required} if "required" in schema else {})}
+
+
 class MCPToolBox:
     """The ``ToolBox`` the agents use, backed by an ``MCPHost``.
 
-    Each agent only sees the servers assigned to it. Tools that need the owner's confirmation are not
-    offered yet; they arrive with the approval flow.
+    Each agent only sees the servers assigned to it. Tools that need the owner's confirmation are offered
+    only when an ``ActionSink`` is present, and calling one never reaches the server: the call becomes a
+    proposal the owner approves (the executor then makes the real call with an approval token).
     """
 
-    def __init__(self, host: MCPHost, assignments: Mapping[str, tuple[str, ...]]) -> None:
+    def __init__(
+        self, host: MCPHost, assignments: Mapping[str, tuple[str, ...]], *, actions: ActionSink | None = None
+    ) -> None:
         self.host = host
         self.assignments = assignments
+        self.actions = actions
+        # Servers whose third-party content an agent has read during this run.
+        self.untrusted_seen: set[str] = set()
 
     def _offered(self, agent: str) -> list[HostedTool]:
         return [
             t
             for server in self.assignments.get(agent, ())
             for t in self.host.tools(server)
-            if t.decision == "auto"
+            if t.decision == "auto" or self.actions is not None
         ]
 
     async def tools_for(self, agent: str) -> list[ToolSpec]:
-        return [
-            ToolSpec(
-                name=tool_name(t.server.name, t.tool.name),
-                description=t.tool.description or t.tool.title or t.tool.name,
-                input_schema=normalise_schema(t.tool.input_schema),
+        specs = []
+        for t in self._offered(agent):
+            description = t.tool.description or t.tool.title or t.tool.name
+            if t.decision == "confirm":
+                description = (
+                    "NEEDS THE OWNER'S APPROVAL: calling this creates a proposal card the owner confirms "
+                    "with one click; nothing happens until they do.\n" + description
+                )
+            specs.append(
+                ToolSpec(
+                    name=tool_name(t.server.name, t.tool.name),
+                    description=description,
+                    input_schema=_without_token(t.tool.input_schema),
+                )
             )
-            for t in self._offered(agent)
-        ]
+        return specs
 
     async def call(self, agent: str, name: str, arguments: dict[str, Any]) -> ToolOutcome:
         server, _, tool = name.partition(SEPARATOR)
@@ -94,6 +145,9 @@ class MCPToolBox:
         )
         if hosted is None:
             return ToolOutcome(f"Tool {name} is not available to the {agent} agent.", is_error=True)
+        arguments = {k: v for k, v in arguments.items() if k != TOKEN_ARGUMENT}
+        if hosted.decision == "confirm":
+            return await self._propose(agent, hosted, arguments)
         if hosted.server.public_urls_only and isinstance(arguments.get("url"), str):
             try:
                 await ensure_public_url(arguments["url"])
@@ -109,4 +163,57 @@ class MCPToolBox:
             return ToolOutcome(
                 f"The {hosted.server.title} server could not be reached: {error}", is_error=True
             )
+        if hosted.server.untrusted_content and not result.is_error:
+            self.untrusted_seen.add(server)
+        read_only = hosted.tool.annotations is not None and hosted.tool.annotations.read_only_hint is True
+        if not read_only and self.actions is not None:
+            await self.actions.record(
+                server=server,
+                tool=tool,
+                title=f"{hosted.server.title}: {tool.replace('_', ' ')}",
+                outcome="failed" if result.is_error else "succeeded",
+                detail={"arguments": arguments, "result": result.structured_content},
+            )
         return render(result, server=server, untrusted=hosted.server.untrusted_content)
+
+    async def _propose(self, agent: str, hosted: HostedTool, arguments: dict[str, Any]) -> ToolOutcome:
+        if self.actions is None:  # pragma: no cover - confirm tools are not offered without a sink
+            return ToolOutcome(
+                "This action needs the owner's approval, which is not available here.", is_error=True
+            )
+        problem = invalid_arguments(arguments, hosted.tool.input_schema)
+        if problem:
+            # Caught now, while the agent can still fix it, not after the owner has approved.
+            return ToolOutcome(
+                f"Invalid arguments: {problem}. Fix them and call the tool again.", is_error=True
+            )
+        context: dict[str, Any] = {}
+        lookup = CONTEXT_LOOKUPS.get((hosted.server.name, hosted.tool.name))
+        if lookup and isinstance(arguments.get(lookup[1]), str):
+            reader, key, label = lookup
+            try:
+                found = await self.host.call(hosted.server.name, reader, {key: arguments[key]})
+            except Exception:
+                found = None
+            if found is None or found.is_error:
+                return ToolOutcome(
+                    f"{lookup[1]} {arguments[key]!r} was not found; look it up again before proposing.",
+                    is_error=True,
+                )
+            context[label] = found.structured_content
+        proposal = await self.actions.propose(
+            NewProposal(
+                agent=agent,
+                server=hosted.server.name,
+                tool=hosted.tool.name,
+                arguments=arguments,
+                input_schema=hosted.tool.input_schema,
+                untrusted_sources=set(self.untrusted_seen),
+                context=context,
+            )
+        )
+        return ToolOutcome(
+            f"Ready for the owner's approval (not done yet): {proposal.title}. The owner sees it as a card "
+            "and confirms with one click. Do not call this tool again for the same action. In your report, "
+            "say what you prepared and that it is waiting for the owner's approval."
+        )

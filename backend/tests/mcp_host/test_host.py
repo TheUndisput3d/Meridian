@@ -84,15 +84,16 @@ def test_normalise_schema_closes_objects() -> None:
     }
 
 
-async def test_agents_only_see_read_only_tools_of_their_own_servers(servers) -> None:
+async def test_without_an_action_sink_agents_only_see_automatic_tools(servers) -> None:
     cfgs = [config("gmail", untrusted_content=True), config("calendar"), config("writer")]
     async with MCPHost(cfgs, in_process=servers) as host:
         box = MCPToolBox(host, ASSIGNMENTS | {"mail": ("gmail", "writer")})
         mail = [t.name for t in await box.tools_for("mail")]
-        assert mail == ["gmail__search_messages", "gmail__get_thread"]  # writer tools need confirmation
+        assert mail == ["gmail__search_messages", "gmail__get_thread"]  # sending needs confirmation
         assert [t.name for t in await box.tools_for("calendar")] == [
             "calendar__list_events",
             "calendar__freebusy",
+            "calendar__get_event",
         ]
         assert await box.tools_for("research") == []
         spec = (await box.tools_for("mail"))[0]

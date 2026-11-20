@@ -98,6 +98,61 @@ class Profile(BaseModel):
     timezone: str = "UTC"
 
 
+# Writes ------------------------------------------------------------------------------------
+
+
+class OutgoingMessage(BaseModel):
+    """An email to send. ``message_id`` is chosen by Meridian (derived from the proposal) so a send can be
+    found again after a timeout, and never sent twice."""
+
+    message_id: str  # RFC 822 Message-ID, with angle brackets
+    to: list[str]
+    cc: list[str] = Field(default_factory=list)
+    subject: str
+    body: str
+    # Replies: the Gmail thread and the RFC 822 ids of the message being answered.
+    thread_id: str | None = None
+    in_reply_to: str = ""
+    references: str = ""
+
+
+class SentMessage(BaseModel):
+    id: str
+    thread_id: str
+    rfc822_message_id: str
+
+
+class NewEvent(BaseModel):
+    """An event to create. ``id`` is chosen by Meridian (base32hex) so a retried insert is detected."""
+
+    id: str
+    title: str
+    start: datetime
+    end: datetime
+    timezone: str
+    attendees: list[str] = Field(default_factory=list)
+    description: str = ""
+    location: str = ""
+    add_meet: bool = True
+
+
+class EventChanges(BaseModel):
+    title: str | None = None
+    start: datetime | None = None
+    end: datetime | None = None
+    timezone: str | None = None
+    description: str | None = None
+    location: str | None = None
+    attendees: list[str] | None = None
+
+
+class NewTask(BaseModel):
+    list_id: str
+    title: str
+    notes: str = ""
+    due: date | None = None
+
+
 class GoogleError(Exception):
     """A Google API call failed in a way the user or agent should hear about."""
 
@@ -111,3 +166,10 @@ class GoogleError(Exception):
 class NotFoundError(GoogleError):
     def __init__(self, what: str) -> None:
         super().__init__(f"{what} was not found", status=404)
+
+
+class ConflictError(GoogleError):
+    """The resource already exists (e.g. an event id that was inserted before)."""
+
+    def __init__(self, what: str) -> None:
+        super().__init__(f"{what} already exists", status=409)

@@ -11,6 +11,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from meridian.google.client import GoogleClient
+from meridian.google.mime import InvalidMessage
 from meridian.google.models import GoogleError, NotFoundError
 
 # Returns a Google client for the current call (the hub fetches a fresh access token per call).
@@ -18,6 +19,22 @@ GoogleSource = Callable[[], Awaitable[GoogleClient]]
 
 READ_ONLY = ToolAnnotations(
     read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+)
+# Changes only the owner sees and can undo (tasks, drafts, labels): run without confirmation.
+PRIVATE_WRITE = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
+)
+# Removes something private (deleting a task): needs the owner's approval, like outward actions.
+PRIVATE_DESTRUCTIVE = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
+)
+# Reaches other people (sends mail, invites guests). Idempotent thanks to proposal-derived ids.
+OUTWARD = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
+)
+# Changes or removes something other people rely on (moving or cancelling a meeting).
+OUTWARD_DESTRUCTIVE = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=True
 )
 
 
@@ -28,6 +45,8 @@ async def google_errors() -> AsyncIterator[None]:
         yield
     except NotFoundError as error:
         raise ToolError(f"{error}. Check the id, or search again.") from error
+    except InvalidMessage as error:
+        raise ToolError(str(error)) from error
     except GoogleError as error:
         if error.reconnect:
             raise ToolError(

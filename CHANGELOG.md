@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-20
+
+Milestone M3: actions with one-click approval.
+
+### Added
+- MCP write tools: `gmail.send_email` (new emails and threaded replies), `calendar.create_event` (with a
+  Meet link), `update_event`, `cancel_event` and `get_event`, `tasks.create_task`, `complete_task` and
+  `delete_task`. A contract test pins each tool's approval class.
+- Signed approval tokens verified inside the MCP servers: HMAC over server, tool, the arguments hash, the
+  proposal and the attempt; 5-minute lifetime; single use. Without `APPROVAL_SIGNING_KEY`, actions are
+  refused and reads keep working.
+- Proposals: the MCP host turns approval-needing calls into stored, hashed, versioned proposals, flags
+  ones made after reading third-party content, attaches the current event to moves and cancellations,
+  and sends invalid arguments back to the agent.
+- Approve, edit (new version), reject, retry and 24-hour expiry over the API; execution in its own job
+  loop with exactly-once effect (proposal-derived Message-ID and event id, `already_sent` /
+  `already_created` on retry).
+- Activity log for every write, and Undo for automatic task changes.
+- Confirm cards in chat (email, new event, before/after reschedule, cancellation), the Approvals page with a
+  sidebar badge, and the Activity page.
+- `make env` generates `APPROVAL_SIGNING_KEY`; ADR-004.
+
+### Fixed
+- A null for an optional parameter that does not accept null no longer breaks an approved call.
+
 ## [0.2.0] - 2026-11-18
 
 Milestone M2: MCP tool layer and Google.

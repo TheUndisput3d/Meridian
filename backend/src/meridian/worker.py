@@ -1,11 +1,21 @@
-"""Worker process entrypoint: ``python -m meridian.worker``."""
+"""Worker process entrypoint: ``python -m meridian.worker``.
+
+Two job loops share the process: agent runs, and approved actions. Actions get their own loop so that
+pressing Send never waits behind a long agent run on a slow local model.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import os
 import signal
+import socket
 
+from meridian.actions.executor import ActionExecutor
+from meridian.actions.proposals import EXECUTE_JOB
+from meridian.actions.sink import DbActionSink
 from meridian.agents.runner import AgentRunner
+from meridian.agents.tools import RunScope
 from meridian.conversations.routes import AGENT_RUN_JOB
 from meridian.core.db import Database
 from meridian.core.logging import configure_logging
@@ -13,6 +23,7 @@ from meridian.core.worker import Worker
 from meridian.google.vault import google_connected
 from meridian.llm.catalog import default_config_dir, get_catalog
 from meridian.mcp_host.factory import mcp_toolbox_factory
+from meridian.mcp_host.hub_client import HubClient
 from meridian.settings import get_settings
 
 
@@ -22,20 +33,46 @@ async def main() -> None:
     db = Database(settings.database_url.get_secret_value(), pool_size=settings.database_pool_size)
     env = {**settings.provider_env(), "MCP_HUB_URL": settings.mcp_hub_url}
     token = settings.mcp_service_token.get_secret_value() if settings.mcp_service_token else None
+    signing_key = settings.approval_signing_key.get_secret_value() if settings.approval_signing_key else None
 
     async def google_ready() -> bool:
         return settings.google_mode == "demo" or await google_connected(db)
 
+    def actions(scope: RunScope) -> DbActionSink:
+        return DbActionSink(db, scope)
+
     toolbox = mcp_toolbox_factory(
-        default_config_dir() / "mcp_servers.yaml", env, service_token=token, checks={"google": google_ready}
+        default_config_dir() / "mcp_servers.yaml",
+        env,
+        service_token=token,
+        checks={"google": google_ready},
+        actions=actions if signing_key else None,
     )
     runner = AgentRunner(db, settings, get_catalog(), toolbox=toolbox)
-    worker = Worker(db, {AGENT_RUN_JOB: runner}, listen_dsn=settings.asyncpg_dsn, lease_seconds=60)
+    executor = ActionExecutor(db, HubClient(settings.mcp_hub_url, token), signing_key)
+    base = f"{socket.gethostname()}:{os.getpid()}"
+    workers = [
+        Worker(
+            db,
+            {AGENT_RUN_JOB: runner},
+            listen_dsn=settings.asyncpg_dsn,
+            lease_seconds=60,
+            name=f"{base}:agents",
+        ),
+        Worker(
+            db,
+            {EXECUTE_JOB: executor},
+            listen_dsn=settings.asyncpg_dsn,
+            lease_seconds=60,
+            name=f"{base}:actions",
+        ),
+    ]
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, worker.stop)
+        for worker in workers:
+            loop.add_signal_handler(sig, worker.stop)
     try:
-        await worker.run_forever()
+        await asyncio.gather(*(w.run_forever() for w in workers))
     finally:
         await db.dispose()
 

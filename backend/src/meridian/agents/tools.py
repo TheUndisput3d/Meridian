@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from meridian.llm.types import ToolSpec
+
+
+@dataclass(frozen=True)
+class RunScope:
+    """Which run a tool box serves (tools that create proposals need to know)."""
+
+    run_id: uuid.UUID
+    conversation_id: uuid.UUID
+    emit: Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
 @dataclass(frozen=True)
