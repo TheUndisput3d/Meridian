@@ -68,6 +68,7 @@ export function useStartConversation() {
         ...conversation,
         mode_id: run.mode_id,
         messages: [message],
+        proposals: [],
         active_run: run,
       });
       void qc.invalidateQueries({ queryKey: chatKeys.conversations, exact: true });

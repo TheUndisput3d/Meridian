@@ -2,6 +2,7 @@
  * Folds a run's server-sent events into what the chat shows while the agents work.
  * Pure, so it is easy to test and to replay from the persisted event log.
  */
+import type { Proposal } from "@/features/actions/types";
 import type { MessageMeta, StoredTimelineEntry } from "./types";
 
 export type TimelineStatus = "running" | "ok" | "failed";
@@ -27,6 +28,8 @@ export type RunState = {
   notes: string[];
   timeline: TimelineEntry[];
   retrying: boolean;
+  /** Actions the agents prepared for the owner's approval during this run. */
+  proposals: Proposal[];
   error?: { message: string; kind: string | null };
   completed?: { id: string; content: string; meta: MessageMeta };
 };
@@ -40,6 +43,7 @@ export const RUN_EVENT_TYPES = [
   "agent.tool",
   "agent.finished",
   "agent.note",
+  "proposal.created",
   "message.completed",
   "run.finished",
   "run.failed",
@@ -54,6 +58,7 @@ export const initialRunState: RunState = {
   notes: [],
   timeline: [],
   retrying: false,
+  proposals: [],
 };
 
 type Data = Record<string, unknown>;
@@ -125,6 +130,11 @@ export function applyRunEvent(state: RunState, type: string, data: Data): RunSta
     }
     case "agent.note":
       return { ...state, notes: [...state.notes, str(data.text)] };
+    case "proposal.created": {
+      const proposal = data as unknown as Proposal;
+      if (!proposal.id || state.proposals.some((p) => p.id === proposal.id)) return state;
+      return { ...state, proposals: [...state.proposals, proposal] };
+    }
     case "message.completed":
       return {
         ...state,

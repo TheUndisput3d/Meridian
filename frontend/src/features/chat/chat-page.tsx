@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, FileSearch, Mail, MessageSquareOff, Sunrise } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
 import { Spinner } from "@/components/ui/spinner";
+import type { Proposal } from "@/features/actions/types";
 import { ApiError } from "@/lib/api/client";
 import {
   chatKeys,
@@ -118,6 +119,14 @@ export function ConversationPage({ conversationId }: { conversationId: string })
     void qc.invalidateQueries({ queryKey: chatKeys.conversations, exact: true });
   });
   const messages = conversation.data?.messages ?? [];
+  const proposalsByRun = useMemo(() => {
+    const byRun = new Map<string, Proposal[]>();
+    for (const p of conversation.data?.proposals ?? []) {
+      if (!p.run_id) continue;
+      byRun.set(p.run_id, [...(byRun.get(p.run_id) ?? []), p]);
+    }
+    return byRun;
+  }, [conversation.data?.proposals]);
   const busy = !!activeRun;
   const title = conversation.data?.title;
   useEffect(() => {
@@ -127,7 +136,7 @@ export function ConversationPage({ conversationId }: { conversationId: string })
     };
   }, [title]);
   const scroll = useStickToBottom(
-    `${messages.length}:${run?.answer.length ?? 0}:${run?.timeline.length ?? 0}:${run?.phase ?? ""}`,
+    `${messages.length}:${run?.answer.length ?? 0}:${run?.timeline.length ?? 0}:${run?.proposals.length ?? 0}:${run?.phase ?? ""}`,
   );
 
   if (conversation.isLoading) {
@@ -164,7 +173,11 @@ export function ConversationPage({ conversationId }: { conversationId: string })
             message.role === "user" ? (
               <UserMessage key={message.id} content={message.content} />
             ) : (
-              <AssistantMessage key={message.id} message={message} />
+              <AssistantMessage
+                key={message.id}
+                message={message}
+                proposals={message.run_id ? proposalsByRun.get(message.run_id) : undefined}
+              />
             ),
           )}
           {run && <LiveAssistantMessage run={run} />}

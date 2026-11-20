@@ -61,6 +61,7 @@ const conversation = (overrides: Partial<ConversationDetail> = {}): Conversation
   mode_id: "open-local",
   created_at: "2026-12-11T09:00:00Z",
   updated_at: "2026-12-11T09:00:00Z",
+  proposals: [],
   messages: [
     {
       id: "u1",

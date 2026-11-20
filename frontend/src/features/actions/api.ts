@@ -1,0 +1,69 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api/client";
+import { type ActionEntry, IN_FLIGHT, type Proposal } from "./types";
+
+export const actionKeys = {
+  proposal: (id: string) => ["proposals", id] as const,
+  list: (status: string) => ["proposals", "list", status] as const,
+  activity: ["activity"] as const,
+};
+
+/** One proposal, seeded from the chat or list data, polled while it is being carried out. */
+export function useProposal(initial: Proposal) {
+  return useQuery({
+    queryKey: actionKeys.proposal(initial.id),
+    queryFn: () => api<Proposal>(`/api/proposals/${initial.id}`),
+    initialData: initial,
+    staleTime: 5_000,
+    refetchInterval: (query) => (IN_FLIGHT.includes(query.state.data?.status ?? "pending") ? 1_000 : false),
+  });
+}
+
+export function useProposals(status: "open" | "pending" | "all") {
+  return useQuery({
+    queryKey: actionKeys.list(status),
+    queryFn: () => api<Proposal[]>(`/api/proposals?status=${status}`),
+    refetchInterval: 10_000,
+  });
+}
+
+export function usePendingCount() {
+  const pending = useProposals("pending");
+  return pending.data?.length ?? 0;
+}
+
+export function useActivity() {
+  return useQuery({ queryKey: actionKeys.activity, queryFn: () => api<ActionEntry[]>("/api/activity") });
+}
+
+function useProposalMutation<V>(request: (p: Proposal, vars: V) => Promise<Proposal>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ proposal, vars }: { proposal: Proposal; vars: V }) => request(proposal, vars),
+    onSuccess: (updated) => {
+      qc.setQueryData(actionKeys.proposal(updated.id), updated);
+      void qc.invalidateQueries({ queryKey: ["proposals", "list"] });
+      void qc.invalidateQueries({ queryKey: actionKeys.activity });
+    },
+  });
+}
+
+export const useApprove = () =>
+  useProposalMutation<void>((p) =>
+    api<Proposal>(`/api/proposals/${p.id}/approve`, {
+      json: { version: p.version, arguments_hash: p.arguments_hash },
+    }),
+  );
+
+export const useReject = () =>
+  useProposalMutation<void>((p) =>
+    api<Proposal>(`/api/proposals/${p.id}/reject`, { json: { version: p.version } }),
+  );
+
+export const useEdit = () =>
+  useProposalMutation<Record<string, unknown>>((p, changes) =>
+    api<Proposal>(`/api/proposals/${p.id}`, { method: "PATCH", json: { version: p.version, changes } }),
+  );
+
+export const useRetry = () =>
+  useProposalMutation<void>((p) => api<Proposal>(`/api/proposals/${p.id}/retry`, { method: "POST" }));

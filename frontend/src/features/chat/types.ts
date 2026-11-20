@@ -1,4 +1,5 @@
 // Mirrors the chat API in backend/src/meridian/conversations/routes.py.
+import type { Proposal } from "@/features/actions/types";
 
 export type Mode = {
   id: string;
@@ -53,6 +54,10 @@ export type ChatMessage = {
 
 export type Run = { id: string; status: string; mode_id: string; error: string | null };
 
-export type ConversationDetail = Conversation & { messages: ChatMessage[]; active_run: Run | null };
+export type ConversationDetail = Conversation & {
+  messages: ChatMessage[];
+  active_run: Run | null;
+  proposals: Proposal[];
+};
 
 export type SendResult = { message: ChatMessage; run: Run };

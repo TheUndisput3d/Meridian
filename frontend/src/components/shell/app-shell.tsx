@@ -4,6 +4,7 @@ import { useState } from "react";
 import { BrandMark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
+import { usePendingCount } from "@/features/actions/api";
 import { useLogout, useMe } from "@/features/auth/api";
 import { ConversationList } from "@/features/chat/conversation-list";
 import { useTheme } from "@/lib/theme";
@@ -14,6 +15,7 @@ export function AppShell() {
   const [collapsed, setCollapsed] = useState(false);
   const { theme, toggle } = useTheme();
   const me = useMe();
+  const pending = usePendingCount();
   const logout = useLogout();
 
   return (
@@ -68,8 +70,19 @@ export function AppShell() {
                       collapsed && "justify-center px-0",
                     )}
                   >
-                    <Icon className="size-4 shrink-0" />
+                    <span className="relative">
+                      <Icon className="size-4 shrink-0" />
+                      {to === "/approvals" && pending > 0 && collapsed && (
+                        <span className="absolute -top-1 -right-1 size-2 rounded-full bg-warning" />
+                      )}
+                    </span>
                     {!collapsed && <span>{label}</span>}
+                    {!collapsed && to === "/approvals" && pending > 0 && (
+                      <span className="ml-auto rounded-full bg-warning-soft px-1.5 text-xs font-medium text-warning">
+                        {pending}
+                        <span className="sr-only"> waiting</span>
+                      </span>
+                    )}
                   </Link>
                 );
                 return collapsed ? (

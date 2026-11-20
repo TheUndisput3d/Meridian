@@ -108,3 +108,14 @@ describe("timelineFromMeta", () => {
     expect(timelineFromMeta(undefined)).toEqual([]);
   });
 });
+
+describe("proposals", () => {
+  it("collects proposals announced during a run, once each", async () => {
+    const { applyRunEvent, initialRunState } = await import("./run-state");
+    const proposal = { id: "p1", title: "Email to dana@acme.example: Running late" };
+    let state = applyRunEvent(initialRunState, "proposal.created", proposal);
+    state = applyRunEvent(state, "proposal.created", proposal);
+    expect(state.proposals.map((p) => p.id)).toEqual(["p1"]);
+    expect(applyRunEvent(state, "run.started", {}).proposals).toEqual([]);
+  });
+});

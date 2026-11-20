@@ -12,6 +12,8 @@ import { EmptyState } from "@/components/empty-state";
 import { AppShell } from "@/components/shell/app-shell";
 import { NAV_SECTIONS } from "@/components/shell/nav";
 import { Spinner } from "@/components/ui/spinner";
+import { ActivityPage } from "@/features/actions/activity-page";
+import { ApprovalsPage } from "@/features/actions/approvals-page";
 import { useMe } from "@/features/auth/api";
 import { LoginPage } from "@/features/auth/login-page";
 import { ConversationPage, NewChatPage } from "@/features/chat/chat-page";
@@ -78,8 +80,19 @@ const settingsRoute = createRoute({
   },
 });
 
-const pageRoutes = [inboxRoute, calendarRoute, tasksRoute, settingsRoute];
-const BUILT = new Set(["/inbox", "/calendar", "/tasks", "/settings"]);
+const approvalsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/approvals",
+  component: ApprovalsPage,
+});
+const activityRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/activity",
+  component: ActivityPage,
+});
+
+const pageRoutes = [inboxRoute, calendarRoute, tasksRoute, approvalsRoute, activityRoute, settingsRoute];
+const BUILT = new Set(["/inbox", "/calendar", "/tasks", "/approvals", "/activity", "/settings"]);
 
 const placeholderRoutes = NAV_SECTIONS.flatMap((s) => s.items)
   .filter((item) => item.to !== "/" && !BUILT.has(item.to))
