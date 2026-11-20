@@ -8,10 +8,10 @@ your own Gmail and Google Calendar after you approve it with one click.
 It runs at full strength on Claude or OpenAI models, or entirely on open-source models (local via Ollama,
 or hosted) when you'd rather not pay, with an accuracy trade-off measured by its own eval harness.
 
-> **Status: early development (milestone M2 of 8, v0.2.0).** The agents read your Gmail, Calendar,
-> Contacts and Tasks through MCP servers, and you can browse them in the app. Sending email and booking
-> meetings (with one-click approval) is the next milestone; see the [roadmap](#roadmap). This README only
-> claims what currently runs.
+> **Status: early development (milestone M3 of 8, v0.3.0).** The agents read your Gmail, Calendar,
+> Contacts and Tasks through MCP servers, and send email and book, move or cancel meetings after you
+> approve each one with a click. Scheduling intelligence, Gmail sync and the daily brief come next; see the
+> [roadmap](#roadmap). This README only claims what currently runs.
 
 ![Chat answered by a local Qwen3 model, with the models, tokens, cost and time used](docs/images/chat.png)
 
@@ -43,10 +43,21 @@ or hosted) when you'd rather not pay, with an accuracy trade-off measured by its
   state when Google drops the grant. The MCP hub only ever gets short-lived access tokens.
   Setup: [docs/google-setup.md](docs/google-setup.md).
 - **Inbox, Calendar and Tasks screens** that read through the same MCP servers as the agents.
+- **Actions with one-click approval.** When an agent wants to send an email or create, move or cancel an
+  event, the MCP host turns the call into a card with the exact email or event. You can edit it, then
+  approve that exact version. The MCP server refuses to act without a short-lived token signed over
+  those exact arguments, so a prompt-injected agent cannot send anything by itself. Retries never send
+  twice: the Message-ID and event id come from the approved proposal. Task changes run automatically and
+  can be undone from **Activity**; **Approvals** lists everything waiting. See
+  [ADR-004](docs/adr/004-approvals-and-execution.md).
 - **Demo mode** (`make up-demo`): a simulated Google account with a realistic inbox, calendar, contacts
   (including ambiguous names) and a prompt-injection email, so you can try everything without OAuth.
 - **Spending caps** per run, per day and per month, enforced before every paid call with a reserve/settle
   ledger; each answer shows the models used, tokens, cost and time.
+![An email prepared by the mail agent, waiting for one-click approval](docs/images/confirm-email.png)
+
+![The same card after approval: sent from Gmail, with a link to it](docs/images/email-sent.png)
+
 ![Inbox read through the Gmail MCP server, in demo mode](docs/images/inbox.png)
 
 ![Week view of the calendar](docs/images/calendar.png)
@@ -90,10 +101,11 @@ Browser ──▶ Caddy (SPA + /api proxy, security headers)
       (LangGraph)  ──stdio─▶ official time + fetch servers
 ```
 
-Every tool the agents use is an MCP server; only read-only tools run without confirmation. Coming in M3:
-outward-facing tools (send email, create events) that refuse to run without a short-lived approval token,
-which the API mints only when you confirm the exact payload. See [ADR-001](docs/adr/001-architecture.md)
-and [ADR-003](docs/adr/003-mcp-tool-layer.md).
+Every tool the agents use is an MCP server. Read-only tools and private, reversible changes (tasks) run
+without confirmation; anything that reaches other people or deletes something becomes a card you approve.
+Those tools refuse to run without a short-lived token signed over the exact approved arguments, which only
+the executor can mint. See [ADR-001](docs/adr/001-architecture.md),
+[ADR-003](docs/adr/003-mcp-tool-layer.md) and [ADR-004](docs/adr/004-approvals-and-execution.md).
 
 ## Model modes
 
@@ -134,7 +146,7 @@ Install the git hooks with `uvx pre-commit install`.
 | **M0** ✅ | Repository, stack, auth, design system, CI |
 | **M1** ✅ | Agent core: LLM gateway with modes (Anthropic, OpenAI, OpenAI-compatible, Ollama), budgets, durable runs with streaming, orchestrator + specialists, chat UI |
 | **M2** ✅ | MCP host + Gmail/Calendar/Contacts/Tasks MCP servers, official time/fetch servers, Google OAuth with an encrypted token vault, FakeGoogle demo mode, Inbox/Calendar/Tasks screens |
-| M3 | Confirm cards, signed approval tokens, idempotent executor and reconciler, audit log and undo |
+| **M3** ✅ | Confirm cards, signed approval tokens checked inside the MCP servers, exactly-once executor, Approvals, Activity and Undo |
 | M4 | Slot finding, Gmail sync, propose-times-by-email workflow, follow-up watcher, daily brief |
 | M5 | Memory, document knowledge base with cited answers, web research |
 | M6 | Reviewer agent, all model modes, bring-your-own MCP servers |
