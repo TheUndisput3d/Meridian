@@ -44,6 +44,8 @@ export type ActionEntry = {
   detail: Record<string, unknown>;
   approved: boolean;
   created_at: string;
+  /** An automatic change with an exact inverse that has not been undone yet. */
+  undoable: boolean;
 };
 
 export const IN_FLIGHT: ProposalStatus[] = ["approved", "executing", "unknown"];

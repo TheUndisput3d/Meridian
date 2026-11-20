@@ -9,6 +9,7 @@ import {
   Pencil,
   RotateCw,
   ShieldAlert,
+  Trash2,
   Video,
   Wrench,
   X,
@@ -32,6 +33,7 @@ const KINDS: Record<string, Kind> = {
   event: { icon: CalendarPlus, label: "New event", verb: "Book", done: "Booked" },
   event_update: { icon: CalendarClock, label: "Change event", verb: "Update", done: "Updated" },
   event_cancel: { icon: CalendarX, label: "Cancel event", verb: "Cancel event", done: "Cancelled" },
+  task_delete: { icon: Trash2, label: "Delete task", verb: "Delete", done: "Deleted" },
 };
 const GENERIC: Kind = { icon: Wrench, label: "Action", verb: "Confirm", done: "Done" };
 

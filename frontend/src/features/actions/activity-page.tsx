@@ -7,13 +7,16 @@ import {
   CircleHelp,
   ExternalLink,
   Mail,
+  Undo2,
   Wrench,
 } from "lucide-react";
+import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { PageHeader } from "@/features/google/page-header";
 import { cn } from "@/lib/utils";
-import { useActivity } from "./api";
+import { useActivity, useUndo } from "./api";
 import type { ActionEntry } from "./types";
 
 const SERVER_ICON: Record<string, typeof Mail> = { gmail: Mail, calendar: CalendarDays, tasks: CheckCircle2 };
@@ -33,6 +36,7 @@ function links(detail: Record<string, unknown>) {
 }
 
 function Row({ entry }: { entry: ActionEntry }) {
+  const undo = useUndo();
   const Icon = SERVER_ICON[entry.server] ?? Wrench;
   const outcome = OUTCOME[entry.outcome as keyof typeof OUTCOME] ?? OUTCOME.unknown;
   const Status = outcome.icon;
@@ -74,6 +78,22 @@ function Row({ entry }: { entry: ActionEntry }) {
               {l.label} <ExternalLink className="size-3" />
             </a>
           ))}
+          {entry.undoable && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-xs"
+              disabled={undo.isPending}
+              onClick={() =>
+                undo.mutate(entry.id, {
+                  onSuccess: () => toast.success("Undone"),
+                  onError: (e) => toast.error(e instanceof Error ? e.message : "Undo failed"),
+                })
+              }
+            >
+              <Undo2 className="size-3" /> Undo
+            </Button>
+          )}
           {entry.conversation_id && (
             <Link
               to="/c/$conversationId"

@@ -32,6 +32,14 @@ export function usePendingCount() {
   return pending.data?.length ?? 0;
 }
 
+export function useUndo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<ActionEntry>(`/api/activity/${id}/undo`, { method: "POST" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: actionKeys.activity }),
+  });
+}
+
 export function useActivity() {
   return useQuery({ queryKey: actionKeys.activity, queryFn: () => api<ActionEntry[]>("/api/activity") });
 }
