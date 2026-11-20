@@ -75,6 +75,8 @@ def describe(server: str, tool: str, args: dict[str, Any]) -> tuple[str, str]:
         return "event_update", f"Change event {args.get('event_id', '')}"[:300]
     if key == "calendar.cancel_event":
         return "event_cancel", f"Cancel event {args.get('event_id', '')}"[:300]
+    if key == "tasks.delete_task":
+        return "task_delete", f"Delete task {args.get('task_id', '')}"[:300]
     return "action", f"{server}: {tool}"[:300]
 
 

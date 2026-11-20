@@ -40,6 +40,7 @@ EXPECTED_CLASSES = {
         "list_tasks": "read",
         "create_task": "private",
         "complete_task": "private",
+        "delete_task": "private_destructive",
     },
 }
 
@@ -49,8 +50,7 @@ def approval_class(a) -> str:
         assert a.open_world_hint is False
         return "read"
     if not a.open_world_hint:
-        assert a.destructive_hint is False
-        return "private"
+        return "private_destructive" if a.destructive_hint else "private"
     return "outward_destructive" if a.destructive_hint else "outward"
 
 
@@ -63,8 +63,8 @@ async def test_every_tool_is_classified_documented_and_typed(name, source) -> No
         assert tool.description, tool.name
         assert len(tool.description) > 30, tool.name
         assert tool.output_schema is not None, tool.name
-        outward = approval_class(tool.annotations).startswith("outward")
-        assert ("approval_token" in tool.input_schema["properties"]) is outward, tool.name
+        needs_approval = approval_class(tool.annotations) not in ("read", "private")
+        assert ("approval_token" in tool.input_schema["properties"]) is needs_approval, tool.name
 
 
 @pytest.mark.parametrize(

@@ -6,17 +6,20 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from meridian.actions import proposals as service
 from meridian.actions.models import OPEN_STATUSES, ActionLog, Proposal
 from meridian.actions.proposals import EXECUTE_JOB, ProposalError, ProposalOut
-from meridian.api.deps import CurrentUser, DbSession
+from meridian.actions.undo import undo_call
+from meridian.api.deps import AppSettings, CurrentUser, DbSession
 from meridian.core import jobs
 from meridian.core.errors import AppError
 from meridian.core.models import utcnow
+from meridian.mcp_host.hub_client import HubCallError, HubClient
+from meridian.mcp_servers.approval import TOKEN_ARGUMENT, mint
 
 router = APIRouter(prefix="/api", tags=["actions"])
 
@@ -36,6 +39,8 @@ class Edit(BaseModel):
 
 
 class ActionOut(BaseModel):
+    """One entry of the activity log; ``undoable`` says whether Undo is offered."""
+
     id: uuid.UUID
     proposal_id: uuid.UUID | None
     conversation_id: uuid.UUID | None
@@ -46,6 +51,13 @@ class ActionOut(BaseModel):
     detail: dict[str, Any]
     approved: bool
     created_at: datetime
+    undoable: bool = False
+
+    @classmethod
+    def of(cls, entry: ActionLog) -> ActionOut:
+        out = cls.model_validate(entry, from_attributes=True)
+        out.undoable = undo_call(entry) is not None
+        return out
 
 
 def _raise(error: ProposalError) -> AppError:
@@ -132,4 +144,47 @@ async def activity(
     db: DbSession, _: CurrentUser, limit: Annotated[int, Query(ge=1, le=200)] = 100
 ) -> list[ActionOut]:
     rows = await db.scalars(select(ActionLog).order_by(ActionLog.created_at.desc()).limit(limit))
-    return [ActionOut.model_validate(r, from_attributes=True) for r in rows]
+    return [ActionOut.of(r) for r in rows]
+
+
+@router.post("/activity/{entry_id}/undo", response_model=ActionOut)
+async def undo(
+    request: Request, db: DbSession, _: CurrentUser, settings: AppSettings, entry_id: uuid.UUID
+) -> ActionOut:
+    """Reverse an automatic change. Pressing Undo is the owner's approval of the inverse call."""
+    entry = await db.scalar(select(ActionLog).where(ActionLog.id == entry_id).with_for_update())
+    if entry is None:
+        raise AppError(404, "Activity entry not found")
+    call = undo_call(entry)
+    if call is None:
+        raise AppError(409, "This change cannot be undone")
+    arguments = dict(call.arguments)
+    if call.tool == "delete_task":
+        if settings.approval_signing_key is None:
+            raise AppError(503, "Actions are disabled: APPROVAL_SIGNING_KEY is not set")
+        arguments[TOKEN_ARGUMENT] = mint(
+            settings.approval_signing_key.get_secret_value(),
+            proposal_id=entry.id,
+            attempt=1,
+            server=call.server,
+            tool=call.tool,
+            arguments=call.arguments,
+        )
+    hub: HubClient = request.app.state.hub_client
+    try:
+        result = await hub.call(call.server, call.tool, arguments)
+    except HubCallError as error:
+        raise AppError(502, f"Undo failed: {error}") from error
+    entry.detail = {**entry.detail, "undone": True}
+    db.add(
+        ActionLog(
+            conversation_id=entry.conversation_id,
+            server=call.server,
+            tool=call.tool,
+            title=call.title[:300],
+            outcome="succeeded",
+            detail={"undo_of": str(entry.id), "result": result},
+            approved=True,
+        )
+    )
+    return ActionOut.of(entry)

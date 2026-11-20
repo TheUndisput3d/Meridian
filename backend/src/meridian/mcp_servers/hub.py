@@ -115,7 +115,7 @@ def build_servers(google: GoogleSource, approvals: ApprovalVerifier | None = Non
         "gmail": build_gmail_server(google, approvals),
         "calendar": build_calendar_server(google, approvals),
         "contacts": build_contacts_server(google),
-        "tasks": build_tasks_server(google),
+        "tasks": build_tasks_server(google, approvals),
     }
 
 

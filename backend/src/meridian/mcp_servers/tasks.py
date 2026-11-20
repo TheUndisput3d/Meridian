@@ -8,8 +8,20 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel
 
-from meridian.google.models import NewTask, Task, TaskList
-from meridian.mcp_servers.common import PRIVATE_WRITE, READ_ONLY, GoogleSource, google_errors
+from meridian.google.models import NewTask, NotFoundError, Task, TaskList
+from meridian.mcp_servers.approval import ApprovalVerifier
+from meridian.mcp_servers.common import (
+    PRIVATE_DESTRUCTIVE,
+    PRIVATE_WRITE,
+    READ_ONLY,
+    GoogleSource,
+    google_errors,
+)
+
+
+class DeleteResult(BaseModel):
+    status: str  # "deleted" or "already_deleted"
+    task_id: str
 
 
 class TaskListsResult(BaseModel):
@@ -24,7 +36,8 @@ class TaskResult(BaseModel):
     task: Task
 
 
-def build_tasks_server(google: GoogleSource) -> MCPServer:
+def build_tasks_server(google: GoogleSource, approvals: ApprovalVerifier | None = None) -> MCPServer:
+    approvals = approvals or ApprovalVerifier(None)
     server = MCPServer(
         "meridian-tasks",
         title="Google Tasks",
@@ -96,5 +109,20 @@ def build_tasks_server(google: GoogleSource) -> MCPServer:
             client = await google()
             task = await client.set_task_completed(list_id, task_id, completed)
         return TaskResult(task=task)
+
+    @server.tool(annotations=PRIVATE_DESTRUCTIVE)
+    async def delete_task(task_id: str, list_id: str, approval_token: str = "") -> DeleteResult:
+        """Delete a task permanently. Needs the owner's approval. Prefer complete_task for finished
+        work; delete only when the owner asks to remove a task. Ids come from list_tasks."""
+        approvals.check(
+            "tasks", "delete_task", {"task_id": task_id, "list_id": list_id, "approval_token": approval_token}
+        )
+        async with google_errors():
+            client = await google()
+            try:
+                await client.delete_task(list_id, task_id)
+            except NotFoundError:
+                return DeleteResult(status="already_deleted", task_id=task_id)
+        return DeleteResult(status="deleted", task_id=task_id)
 
     return server

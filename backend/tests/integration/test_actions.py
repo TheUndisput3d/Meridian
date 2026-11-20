@@ -349,3 +349,71 @@ async def test_incomplete_or_malformed_calls_are_sent_back_to_the_agent(box, cle
         assert wrong.is_error
         assert "to" in wrong.content
         assert await proposals(clean_database) == []
+
+
+@pytest.fixture
+async def api_with_hub(clean_database, servers):
+    from meridian.auth.routes import login_limiter
+    from meridian.main import create_app
+    from meridian.settings import Settings
+
+    settings = Settings(
+        _env_file=None,
+        environment="test",
+        secret_key=SecretStr("t" * 48),
+        approval_signing_key=SecretStr(KEY),
+    )
+    app = create_app(settings, database=clean_database, mcp_in_process=servers)
+    login_limiter._hits.clear()
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as http,
+    ):
+        await http.post(
+            "/api/auth/setup",
+            json={"email": "a@b.example", "display_name": "A", "password": "a-long-enough-password"},
+        )
+        http.headers["x-csrf-token"] = http.cookies["meridian_csrf"]
+        yield http
+
+
+async def test_automatic_task_changes_can_be_undone_once(api_with_hub, box, google) -> None:
+    async with box() as toolbox:
+        await toolbox.call("tasks", "tasks__create_task", {"title": "Send the contract"})
+    [entry] = (await api_with_hub.get("/api/activity")).json()
+    assert entry["undoable"] is True
+    task_count = len([c for c in google.calls if c[0] == "create_task"])
+    assert task_count == 1
+
+    undone = await api_with_hub.post(f"/api/activity/{entry['id']}/undo")
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["undoable"] is False
+    assert any(c[0] == "delete_task" for c in google.calls)
+    again = await api_with_hub.post(f"/api/activity/{entry['id']}/undo")
+    assert again.status_code == 409
+
+    log = (await api_with_hub.get("/api/activity")).json()
+    assert log[0]["title"].startswith("Removed task: Send the contract")
+    assert log[0]["undoable"] is False
+
+
+async def test_completing_a_task_is_undone_by_reopening_it(api_with_hub, box, google) -> None:
+    open_task = (await google.list_tasks(include_completed=False))[0]
+    async with box() as toolbox:
+        await toolbox.call(
+            "tasks", "tasks__complete_task", {"task_id": open_task.id, "list_id": open_task.list_id}
+        )
+    [entry] = (await api_with_hub.get("/api/activity")).json()
+    assert (await api_with_hub.post(f"/api/activity/{entry['id']}/undo")).status_code == 200
+    assert google.calls[-1] == (
+        "set_task_completed",
+        {"list_id": open_task.list_id, "id": open_task.id, "completed": False},
+    )
+
+
+async def test_delete_task_cannot_be_called_without_approval(servers) -> None:
+    from mcp.client.client import Client
+
+    async with Client(servers["tasks"]) as client:
+        result = await client.call_tool("delete_task", {"task_id": "x", "list_id": "y"})
+    assert result.is_error
