@@ -30,3 +30,8 @@ def test_titles() -> None:
         "Email to a@b.example: Hi",
     )
     assert describe("x", "y", {})[0] == "action"
+
+
+def test_event_titles_show_a_readable_time() -> None:
+    kind, title = describe("calendar", "create_event", {"title": "Sync", "start": "2027-01-15T14:00"})
+    assert (kind, title) == ("event", "New event: Sync · Fri 15 Jan, 14:00")

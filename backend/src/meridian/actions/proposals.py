@@ -56,6 +56,13 @@ def normalise(arguments: dict[str, Any], input_schema: dict[str, Any]) -> dict[s
     return out
 
 
+def _when(value: Any) -> str:
+    try:
+        return datetime.fromisoformat(str(value)).strftime("%a %d %b, %H:%M")
+    except ValueError:
+        return str(value or "")
+
+
 def describe(server: str, tool: str, args: dict[str, Any]) -> tuple[str, str]:
     """(kind, one-line title) for the card and the activity log."""
     key = f"{server}.{tool}"
@@ -63,7 +70,7 @@ def describe(server: str, tool: str, args: dict[str, Any]) -> tuple[str, str]:
         to = ", ".join(args.get("to") or []) or "nobody"
         return "email", f"Email to {to}: {args.get('subject', '')}"[:300]
     if key == "calendar.create_event":
-        return "event", f"New event: {args.get('title', '')} · {args.get('start', '')}"[:300]
+        return "event", f"New event: {args.get('title', '')} · {_when(args.get('start'))}"[:300]
     if key == "calendar.update_event":
         return "event_update", f"Change event {args.get('event_id', '')}"[:300]
     if key == "calendar.cancel_event":
