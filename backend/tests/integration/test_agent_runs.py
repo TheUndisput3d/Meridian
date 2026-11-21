@@ -8,7 +8,7 @@ from sqlalchemy import select, text
 
 from meridian.agents.runner import AgentRunner
 from meridian.conversations.models import ChatMessage, Run, RunEvent
-from meridian.conversations.routes import AGENT_RUN_JOB
+from meridian.conversations.service import AGENT_RUN_JOB
 from meridian.core.worker import Worker
 from meridian.llm.adapters.fake import ScriptedLLM, Step
 from meridian.llm.catalog import default_config_dir, load_catalog
