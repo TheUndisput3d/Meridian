@@ -417,3 +417,18 @@ async def test_delete_task_cannot_be_called_without_approval(servers) -> None:
     async with Client(servers["tasks"]) as client:
         result = await client.call_tool("delete_task", {"task_id": "x", "list_id": "y"})
     assert result.is_error
+
+
+async def test_booking_cards_carry_the_slots_found_in_the_run(box, clean_database) -> None:
+    async with box() as toolbox:
+        found = await toolbox.call(
+            "calendar", "calendar__find_slots", {"start": "2027-01-11", "end": "2027-01-15", "count": 3}
+        )
+        assert not found.is_error, found.content
+        await toolbox.call(
+            "calendar",
+            "calendar__create_event",
+            {"title": "Sync", "start": "2027-01-11T09:00", "end": "2027-01-11T09:30"},
+        )
+    [proposal] = await proposals(clean_database)
+    assert len(proposal.context["slots"]) == 3

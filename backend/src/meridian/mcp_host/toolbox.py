@@ -111,6 +111,8 @@ class MCPToolBox:
         self.actions = actions
         # Servers whose third-party content an agent has read during this run.
         self.untrusted_seen: set[str] = set()
+        # The latest free slots found in this run, offered as alternatives on the booking card.
+        self.last_slots: list[dict[str, Any]] = []
 
     def _offered(self, agent: str) -> list[HostedTool]:
         return [
@@ -165,6 +167,8 @@ class MCPToolBox:
             )
         if hosted.server.untrusted_content and not result.is_error:
             self.untrusted_seen.add(server)
+        if (server, tool) == ("calendar", "find_slots") and not result.is_error and result.structured_content:
+            self.last_slots = list(result.structured_content.get("slots") or [])
         read_only = hosted.tool.annotations is not None and hosted.tool.annotations.read_only_hint is True
         if not read_only and self.actions is not None:
             await self.actions.record(
@@ -201,6 +205,8 @@ class MCPToolBox:
                     is_error=True,
                 )
             context[label] = found.structured_content
+        if (hosted.server.name, hosted.tool.name) == ("calendar", "create_event") and self.last_slots:
+            context["slots"] = self.last_slots
         proposal = await self.actions.propose(
             NewProposal(
                 agent=agent,

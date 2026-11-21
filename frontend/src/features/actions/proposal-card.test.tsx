@@ -124,3 +124,45 @@ describe("ProposalCard", () => {
     expect(screen.getByText("Will be notified")).toBeInTheDocument();
   });
 });
+
+describe("booking card", () => {
+  it("switches to another found slot by editing the proposal", async () => {
+    const event: Proposal = {
+      ...email,
+      server: "calendar",
+      tool: "create_event",
+      kind: "event",
+      title: "New event: Sync",
+      arguments: {
+        title: "Sync",
+        start: "2027-01-11T09:00",
+        end: "2027-01-11T09:30",
+        attendees: [],
+        add_meet: true,
+      },
+      context: {
+        slots: [
+          { start: "2027-01-11T09:00:00Z", end: "2027-01-11T09:30:00Z" },
+          { start: "2027-01-12T09:00:00Z", end: "2027-01-12T09:30:00Z" },
+        ],
+      },
+    };
+    const fetchMock = renderCard(event, (_url, init) =>
+      init?.method === "PATCH"
+        ? json({
+            ...event,
+            version: 2,
+            arguments: { ...event.arguments, start: "2027-01-12T09:00", end: "2027-01-12T09:30" },
+          })
+        : json(event),
+    );
+    const chips = screen.getAllByRole("button", { pressed: false });
+    await userEvent.click(chips[0] as HTMLElement);
+    const patch = fetchMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === "PATCH");
+    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
+      version: 1,
+      changes: { start: "2027-01-12T09:00", end: "2027-01-12T09:30" },
+    });
+    expect(await screen.findByRole("button", { pressed: true, name: /12 Jan|Jan 12/ })).toBeInTheDocument();
+  });
+});

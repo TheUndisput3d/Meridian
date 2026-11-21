@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { useApprove, useEdit, useProposal, useReject, useRetry } from "./api";
-import { asList, formatRange, splitAddresses } from "./format";
+import { asList, formatRange, splitAddresses, wallClock } from "./format";
 import type { Proposal, ProposalStatus } from "./types";
 
 type Kind = { icon: typeof Mail; label: string; verb: string; done: string };
@@ -109,7 +109,40 @@ function currentEvent(context: Record<string, unknown>): EventLike | undefined {
   return lookup?.events?.[0];
 }
 
-function EventPreview({ proposal }: { proposal: Proposal }) {
+type SlotOption = { start: string; end: string };
+
+function SlotPicker({ proposal, onPick }: { proposal: Proposal; onPick?: (slot: SlotOption) => void }) {
+  const slots = (proposal.context.slots as SlotOption[] | undefined) ?? [];
+  if (slots.length < 2) return null;
+  const current = wallClock(proposal.arguments.start)?.getTime();
+  return (
+    <Field label="Other times">
+      <span className="flex flex-wrap gap-1.5">
+        {slots.map((slot) => {
+          const selected = wallClock(slot.start)?.getTime() === current;
+          return (
+            <button
+              key={slot.start}
+              type="button"
+              aria-pressed={selected}
+              disabled={!onPick || selected}
+              onClick={() => onPick?.(slot)}
+              className={cn(
+                "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                selected ? "border-primary bg-primary-soft text-foreground" : "hover:bg-muted",
+                !onPick && !selected && "opacity-60",
+              )}
+            >
+              {formatRange(slot.start, slot.end).replace(/ \(.*\)$/, "")}
+            </button>
+          );
+        })}
+      </span>
+    </Field>
+  );
+}
+
+function EventPreview({ proposal, onPick }: { proposal: Proposal; onPick?: (slot: SlotOption) => void }) {
   const args = proposal.arguments;
   const before = currentEvent(proposal.context);
   if (proposal.kind === "event_cancel") {
@@ -151,6 +184,7 @@ function EventPreview({ proposal }: { proposal: Proposal }) {
         <span className="font-medium">{String(args.title ?? "")}</span>
       </Field>
       <Field label="When">{formatRange(args.start, args.end)}</Field>
+      <SlotPicker proposal={proposal} onPick={onPick} />
       {asList(args.attendees).length > 0 && (
         <Field label="Guests">
           <Chips items={asList(args.attendees)} />
@@ -358,6 +392,12 @@ export function ProposalCard({ proposal: initial }: { proposal: Proposal }) {
   const [editing, setEditing] = useState(false);
   const approve = useApprove();
   const reject = useReject();
+  const edit = useEdit();
+  const pickSlot = (slot: SlotOption) =>
+    edit.mutate(
+      { proposal, vars: { start: slot.start.slice(0, 16), end: slot.end.slice(0, 16) } },
+      { onError: (e) => toast.error(errorText(e)) },
+    );
   const kind = KINDS[proposal.kind] ?? GENERIC;
   const Icon = kind.icon;
   const status = STATUS[proposal.status];
@@ -398,7 +438,7 @@ export function ProposalCard({ proposal: initial }: { proposal: Proposal }) {
         ) : isEmail ? (
           <EmailPreview args={proposal.arguments} />
         ) : proposal.server === "calendar" ? (
-          <EventPreview proposal={proposal} />
+          <EventPreview proposal={proposal} onPick={pending && !edit.isPending ? pickSlot : undefined} />
         ) : (
           <pre className="overflow-x-auto rounded-md bg-muted p-3 text-xs">
             {JSON.stringify(proposal.arguments, null, 2)}
