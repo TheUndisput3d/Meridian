@@ -217,6 +217,9 @@ class RestGoogle:
             raise GoogleError("Google is rate limiting requests; try again in a minute", status=429)
         raise GoogleError(f"{response.status_code} {message}".strip(), status=response.status_code)
 
+    def clock(self) -> datetime:
+        return datetime.now(UTC)
+
     async def profile(self) -> Profile:
         if self._profile is None:
             gmail, tz = await asyncio.gather(

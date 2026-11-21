@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -22,6 +22,7 @@ from meridian.mcp_servers.common import (
     parse_when,
     zone,
 )
+from meridian.mcp_servers.slots import Interval, SlotRules, free_slots, pick_spread
 
 
 class EventsResult(BaseModel):
@@ -33,6 +34,19 @@ class EventWriteResult(BaseModel):
     status: Literal["created", "already_created", "updated", "cancelled", "already_cancelled"]
     timezone: str
     event: Event | None = None
+
+
+class Slot(BaseModel):
+    start: datetime
+    end: datetime
+
+
+class SlotsResult(BaseModel):
+    timezone: str
+    duration_minutes: int
+    slots: list[Slot]
+    checked: list[str]
+    note: str = ""
 
 
 class FreeBusyResult(BaseModel):
@@ -89,6 +103,69 @@ def build_calendar_server(google: GoogleSource, approvals: ApprovalVerifier | No
             events=[
                 e.model_copy(update={"start": _local(e.start, tz), "end": _local(e.end, tz)}) for e in events
             ],
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    async def find_slots(
+        start: str,
+        end: str,
+        duration_minutes: int = 30,
+        attendees: list[str] | None = None,
+        earliest: str = "09:00",
+        latest: str = "17:30",
+        include_weekends: bool = False,
+        count: int = 3,
+    ) -> SlotsResult:
+        """Find free times for a meeting: use this instead of working out free time yourself.
+
+        Checks the owner's calendar and, where shared, the attendees' busy times; keeps a 10-minute
+        buffer around meetings; spreads the suggestions across days. start / end: the search window
+        (ISO dates or datetimes in the owner's timezone, at most 14 days). earliest / latest: the part of
+        the day to use, e.g. "13:00" and "17:30" for afternoons. Offer the slots to the owner, or book one
+        with create_event.
+        """
+        if not 5 <= duration_minutes <= 480:
+            raise ToolError("duration_minutes must be between 5 and 480.")
+        try:
+            day_start, day_end = time.fromisoformat(earliest), time.fromisoformat(latest)
+        except ValueError as error:
+            raise ToolError('earliest and latest must be times like "09:00".') from error
+        if day_end <= day_start:
+            raise ToolError("latest must be after earliest.")
+        guests = [a.strip().lower() for a in (attendees or []) if a.strip()][:20]
+        for guest in guests:
+            check_address(guest)
+        async with google_errors():
+            client = await google()
+            profile = await client.profile()
+            tz = zone(profile.timezone)
+            window_start, window_end = parse_when(start, tz), parse_when(end, tz, end=True)
+            check_range(window_start, window_end, max_days=14)
+            people = [profile.email, *[g for g in guests if g != profile.email.lower()]]
+            busy_by_person = await client.freebusy(window_start, window_end, people)
+        busy = [Interval(b.start, b.end) for blocks in busy_by_person.values() for b in blocks]
+        rules = SlotRules(
+            duration=timedelta(minutes=duration_minutes),
+            day_start=day_start,
+            day_end=day_end,
+            weekdays_only=not include_weekends,
+        )
+        found = free_slots(
+            busy, window=Interval(window_start, window_end), rules=rules, tz=tz, now=client.clock()
+        )
+        picked = pick_spread(found, max(1, min(count, 10)), tz)
+        notes = [] if picked else ["No free time in that window; try a wider window or other hours."]
+        if guests:
+            notes.append("Attendees' busy times are only known if they share their calendar with the owner.")
+        return SlotsResult(
+            timezone=profile.timezone,
+            duration_minutes=duration_minutes,
+            slots=[
+                Slot(start=_local(i.start, profile.timezone), end=_local(i.end, profile.timezone))
+                for i in picked
+            ],
+            checked=people,
+            note=" ".join(notes),
         )
 
     @server.tool(annotations=READ_ONLY)
@@ -169,7 +246,7 @@ def build_calendar_server(google: GoogleSource, approvals: ApprovalVerifier | No
             client = await google()
             tz = (await client.profile()).timezone
             start_at, end_at = parse_when(start, zone(tz)), parse_when(end, zone(tz))
-            _check_new_times(start_at, end_at, datetime.now(start_at.tzinfo))
+            _check_new_times(start_at, end_at, client.clock())
             new = NewEvent(
                 id=approval.event_id,
                 title=title,
@@ -230,7 +307,7 @@ def build_calendar_server(google: GoogleSource, approvals: ApprovalVerifier | No
             )
             if start:
                 changes.start, changes.end = parse_when(start, zone(tz)), parse_when(end, zone(tz))
-                _check_new_times(changes.start, changes.end, datetime.now(changes.start.tzinfo))
+                _check_new_times(changes.start, changes.end, client.clock())
             event = await client.update_event(event_id, changes, notify=notify_guests)
         return EventWriteResult(
             status="updated",

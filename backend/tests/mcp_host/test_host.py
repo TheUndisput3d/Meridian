@@ -92,6 +92,7 @@ async def test_without_an_action_sink_agents_only_see_automatic_tools(servers) -
         assert mail == ["gmail__search_messages", "gmail__get_thread"]  # sending needs confirmation
         assert [t.name for t in await box.tools_for("calendar")] == [
             "calendar__list_events",
+            "calendar__find_slots",
             "calendar__freebusy",
             "calendar__get_event",
         ]

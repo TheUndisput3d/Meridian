@@ -202,6 +202,9 @@ class FakeGoogle:
 
     # ------------------------------------------------------------------ GoogleClient
 
+    def clock(self) -> datetime:
+        return self.now
+
     async def profile(self) -> Profile:
         return self._profile
 
