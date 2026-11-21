@@ -21,6 +21,10 @@ other_contacts:
   - {name: Sam Ortiz, emails: [sam.ortiz@mail.example]}
   - {name: Acme Billing, emails: [billing@acme.example]}
 
+# People who answer straight away in demo mode, so the reply-watching workflow can be seen end to end.
+auto_replies:
+  priya@lumen.example: "Hi Alex, the first option works for me. See you then!\n\nPriya"
+
 # Busy times on other people's calendars (free/busy only; their calendars are not readable).
 busy:
   sam@northwind.example:

@@ -117,6 +117,9 @@ class FakeGoogle:
         self._contacts = [Contact(**c, source="contacts") for c in persona.get("contacts", [])]
         self._other = [Contact(**c, source="other_contacts") for c in persona.get("other_contacts", [])]
         self._messages = [self._message(m) for m in persona.get("messages", [])]
+        self._auto_replies: dict[str, str] = {
+            k.lower(): v for k, v in (persona.get("auto_replies") or {}).items()
+        }
         self._events = [e for raw in persona.get("events", []) for e in self._events_from(raw)]
         self._busy = {
             email: [self._interval(b["day"], b["at"], b["minutes"]) for b in blocks]
@@ -310,7 +313,33 @@ class FakeGoogle:
             rfc822_message_id=message.message_id,
         )
         self._messages.append(sent)
+        for address in message.to:
+            if text := self._auto_replies.get(address.lower()):
+                self.add_reply(thread_id, address, text)
         return SentMessage(id=sent.id, thread_id=thread_id, rfc822_message_id=message.message_id)
+
+    def add_reply(self, thread_id: str, sender: str, body: str, name: str = "") -> Message:
+        """Simulate someone answering in a thread (tests, evals and demo auto-replies)."""
+        earlier = [m for m in self._messages if m.thread_id == thread_id]
+        if not earlier:
+            raise NotFoundError(f"Thread {thread_id}")
+        contact = next((c for c in [*self._contacts, *self._other] if sender.lower() in c.emails), None)
+        n = len(self._messages) + 1
+        reply = Message(
+            id=f"reply-{n}",
+            thread_id=thread_id,
+            sender=Person(email=sender.lower(), name=name or (contact.name if contact else "")),
+            to=[Person(email=self._profile.email, name=self._profile.name)],
+            subject="Re: " + earlier[0].subject.removeprefix("Re: "),
+            snippet=" ".join(body.split())[:140],
+            date=datetime.now(UTC) + timedelta(seconds=1),
+            labels=["INBOX", "UNREAD"],
+            unread=True,
+            body=body,
+            rfc822_message_id=f"<reply-{n}@{sender.split('@')[-1]}>",
+        )
+        self._messages.append(reply)
+        return reply
 
     async def find_sent(self, rfc822_message_id: str) -> SentMessage | None:
         for m in self._messages:
