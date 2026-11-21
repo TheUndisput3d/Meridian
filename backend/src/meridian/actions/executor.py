@@ -24,6 +24,7 @@ from meridian.core.models import utcnow
 from meridian.core.worker import PermanentJobError
 from meridian.mcp_host.hub_client import HubCallError, HubClient
 from meridian.mcp_servers.approval import TOKEN_ARGUMENT, mint
+from meridian.workflows.followups import start_followup
 
 log = get_logger(__name__)
 FINAL = ("succeeded", "failed", "rejected", "expired")
@@ -105,6 +106,8 @@ class ActionExecutor:
             proposal.updated_at = utcnow()
             if outcome == "succeeded":
                 proposal.executed_at = utcnow()
+                if result and (server, tool) == ("gmail", "send_email"):
+                    start_followup(session, proposal, result)
             if not retry:
                 session.add(
                     ActionLog(

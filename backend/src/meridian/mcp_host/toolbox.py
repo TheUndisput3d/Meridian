@@ -95,6 +95,25 @@ def _without_token(schema: dict[str, Any]) -> dict[str, Any]:
     return {**schema, "properties": properties, **({"required": required} if "required" in schema else {})}
 
 
+# Host-level options added to some approval tools. They shape what Meridian does around the call (such
+# as watching for a reply) and are never sent to the MCP server.
+AWAIT_REPLY = "await_reply"
+HOST_OPTIONS: dict[tuple[str, str], dict[str, Any]] = {
+    ("gmail", "send_email"): {
+        AWAIT_REPLY: {
+            "type": "boolean",
+            "default": False,
+            "description": (
+                "Set true when the email asks the recipient something the owner is waiting on, for example "
+                "when it offers meeting times (from calendar find_slots). Meridian then watches the thread "
+                "and tells the owner when they reply; if they pick one of the offered times, a booking card "
+                "is ready."
+            ),
+        }
+    }
+}
+
+
 class MCPToolBox:
     """The ``ToolBox`` the agents use, backed by an ``MCPHost``.
 
@@ -131,11 +150,13 @@ class MCPToolBox:
                     "NEEDS THE OWNER'S APPROVAL: calling this creates a proposal card the owner confirms "
                     "with one click; nothing happens until they do.\n" + description
                 )
+            schema = _without_token(t.tool.input_schema)
+            options = HOST_OPTIONS.get((t.server.name, t.tool.name)) if t.decision == "confirm" else None
+            if options:
+                schema = {**schema, "properties": {**schema["properties"], **options}}
             specs.append(
                 ToolSpec(
-                    name=tool_name(t.server.name, t.tool.name),
-                    description=description,
-                    input_schema=_without_token(t.tool.input_schema),
+                    name=tool_name(t.server.name, t.tool.name), description=description, input_schema=schema
                 )
             )
         return specs
@@ -185,6 +206,8 @@ class MCPToolBox:
             return ToolOutcome(
                 "This action needs the owner's approval, which is not available here.", is_error=True
             )
+        which = (hosted.server.name, hosted.tool.name)
+        options = {k: arguments.pop(k) for k in list(HOST_OPTIONS.get(which, {})) if k in arguments}
         problem = invalid_arguments(arguments, hosted.tool.input_schema)
         if problem:
             # Caught now, while the agent can still fix it, not after the owner has approved.
@@ -192,7 +215,7 @@ class MCPToolBox:
                 f"Invalid arguments: {problem}. Fix them and call the tool again.", is_error=True
             )
         context: dict[str, Any] = {}
-        lookup = CONTEXT_LOOKUPS.get((hosted.server.name, hosted.tool.name))
+        lookup = CONTEXT_LOOKUPS.get(which)
         if lookup and isinstance(arguments.get(lookup[1]), str):
             reader, key, label = lookup
             try:
@@ -205,7 +228,9 @@ class MCPToolBox:
                     is_error=True,
                 )
             context[label] = found.structured_content
-        if (hosted.server.name, hosted.tool.name) == ("calendar", "create_event") and self.last_slots:
+        if options.get(AWAIT_REPLY) is True:
+            context[AWAIT_REPLY] = True
+        if self.last_slots and (which == ("calendar", "create_event") or context.get(AWAIT_REPLY)):
             context["slots"] = self.last_slots
         proposal = await self.actions.propose(
             NewProposal(

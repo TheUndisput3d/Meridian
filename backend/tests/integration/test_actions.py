@@ -1,91 +1,19 @@
 """Proposals end to end: interception, the owner's decision, and exactly-once execution."""
 
-import uuid
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
-import httpx
 import pytest
-from pydantic import SecretStr
 from sqlalchemy import select
 
 from meridian.actions.executor import ActionExecutor, OutcomeUnknownError
 from meridian.actions.models import ActionLog, Proposal
 from meridian.actions.proposals import EXECUTE_JOB
-from meridian.actions.sink import DbActionSink
-from meridian.agents.specs import SPECIALISTS
-from meridian.agents.tools import RunScope
-from meridian.conversations.models import Conversation
-from meridian.core.jobs import ClaimedJob, Job
-from meridian.google.fake import FakeGoogle
-from meridian.mcp_host.host import MCPHost
+from meridian.core.jobs import Job
 from meridian.mcp_host.hub_client import HubClient
-from meridian.mcp_host.registry import ServerConfig
-from meridian.mcp_host.toolbox import MCPToolBox
-from meridian.mcp_servers.approval import ApprovalVerifier
-from meridian.mcp_servers.hub import build_servers
+
+from .support import KEY, SEND, approved, job_for, proposals
 
 pytestmark = pytest.mark.integration
-KEY = "a" * 48
-ASSIGNMENTS = {name: spec.servers for name, spec in SPECIALISTS.items()}
-SEND = {"to": ["dana@acme.example"], "subject": "Running late", "body": "Ten minutes late. Alex"}
-
-
-@pytest.fixture
-def google() -> FakeGoogle:
-    return FakeGoogle()
-
-
-@pytest.fixture
-def servers(google):
-    async def source():
-        return google
-
-    return build_servers(source, ApprovalVerifier(KEY))
-
-
-@pytest.fixture
-async def conversation(clean_database) -> uuid.UUID:
-    async with clean_database.session() as session:
-        conv = Conversation(id=uuid.uuid4(), title="t")
-        session.add(conv)
-    return conv.id
-
-
-@pytest.fixture
-def box(clean_database, servers, conversation):
-    """Opens a tool box inside the test (MCP sessions must close in the task that opened them)."""
-
-    @asynccontextmanager
-    async def open_box():
-        events: list[tuple[str, dict]] = []
-
-        async def emit(kind, data):
-            events.append((kind, data))
-
-        configs = [
-            ServerConfig(
-                name=n, title=n.title(), transport="http", untrusted_content=n in ("gmail", "calendar")
-            )
-            for n in servers
-        ]
-        scope = RunScope(run_id=uuid.uuid4(), conversation_id=conversation, emit=emit)
-        async with MCPHost(configs, in_process=servers) as host:
-            toolbox = MCPToolBox(host, ASSIGNMENTS, actions=DbActionSink(clean_database, scope))
-            toolbox.events = events  # type: ignore[attr-defined]
-            yield toolbox
-
-    return open_box
-
-
-async def proposals(db) -> list[Proposal]:
-    async with db.session() as session:
-        return list(await session.scalars(select(Proposal).order_by(Proposal.created_at)))
-
-
-def job_for(proposal_id, attempts=1, max_attempts=5) -> ClaimedJob:
-    return ClaimedJob(uuid.uuid4(), EXECUTE_JOB, {"proposal_id": str(proposal_id)}, attempts, max_attempts)
-
 
 # Interception ------------------------------------------------------------------------------
 
@@ -150,28 +78,6 @@ async def test_private_writes_run_and_are_logged(box, clean_database, google) ->
 
 
 # Decisions through the API -----------------------------------------------------------------
-
-
-@pytest.fixture
-async def api(clean_database):
-    from meridian.auth.routes import login_limiter
-    from meridian.main import create_app
-    from meridian.settings import Settings
-
-    app = create_app(
-        Settings(_env_file=None, environment="test", secret_key=SecretStr("t" * 48)), database=clean_database
-    )
-    login_limiter._hits.clear()
-    async with (
-        app.router.lifespan_context(app),
-        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as http,
-    ):
-        await http.post(
-            "/api/auth/setup",
-            json={"email": "a@b.example", "display_name": "A", "password": "a-long-enough-password"},
-        )
-        http.headers["x-csrf-token"] = http.cookies["meridian_csrf"]
-        yield http
 
 
 async def test_approve_needs_the_exact_version_and_hash_and_queues_once(api, box, clean_database) -> None:
@@ -248,16 +154,6 @@ async def test_reject_expired_and_listing(api, box, clean_database) -> None:
 
 
 # Execution ---------------------------------------------------------------------------------
-
-
-async def approved(api, toolbox, db, tool="gmail__send_email", agent="mail", args=None) -> Proposal:
-    await toolbox.call(agent, tool, args or SEND)
-    p = (await proposals(db))[-1]
-    response = await api.post(
-        f"/api/proposals/{p.id}/approve", json={"version": 1, "arguments_hash": p.arguments_hash}
-    )
-    assert response.status_code == 200, response.text
-    return p
 
 
 async def test_executor_sends_once_and_logs(api, box, clean_database, servers, google) -> None:
@@ -349,32 +245,6 @@ async def test_incomplete_or_malformed_calls_are_sent_back_to_the_agent(box, cle
         assert wrong.is_error
         assert "to" in wrong.content
         assert await proposals(clean_database) == []
-
-
-@pytest.fixture
-async def api_with_hub(clean_database, servers):
-    from meridian.auth.routes import login_limiter
-    from meridian.main import create_app
-    from meridian.settings import Settings
-
-    settings = Settings(
-        _env_file=None,
-        environment="test",
-        secret_key=SecretStr("t" * 48),
-        approval_signing_key=SecretStr(KEY),
-    )
-    app = create_app(settings, database=clean_database, mcp_in_process=servers)
-    login_limiter._hits.clear()
-    async with (
-        app.router.lifespan_context(app),
-        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as http,
-    ):
-        await http.post(
-            "/api/auth/setup",
-            json={"email": "a@b.example", "display_name": "A", "password": "a-long-enough-password"},
-        )
-        http.headers["x-csrf-token"] = http.cookies["meridian_csrf"]
-        yield http
 
 
 async def test_automatic_task_changes_can_be_undone_once(api_with_hub, box, google) -> None:
