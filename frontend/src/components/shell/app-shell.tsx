@@ -7,6 +7,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { usePendingCount } from "@/features/actions/api";
 import { useLogout, useMe } from "@/features/auth/api";
 import { ConversationList } from "@/features/chat/conversation-list";
+import { NotificationBell } from "@/features/notifications/bell";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { NAV_SECTIONS } from "./nav";
@@ -129,6 +130,9 @@ export function AppShell() {
           >
             {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
           </Button>
+          <div className="ml-auto">
+            <NotificationBell />
+          </div>
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto">
           <Outlet />

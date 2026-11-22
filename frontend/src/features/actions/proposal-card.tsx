@@ -6,6 +6,7 @@ import {
   CircleAlert,
   ExternalLink,
   Mail,
+  MailCheck,
   Pencil,
   RotateCw,
   ShieldAlert,
@@ -76,7 +77,7 @@ function errorText(error: unknown) {
 
 // --- previews -------------------------------------------------------------------------------
 
-function EmailPreview({ args }: { args: Record<string, unknown> }) {
+function EmailPreview({ args, awaitReply }: { args: Record<string, unknown>; awaitReply?: boolean }) {
   return (
     <div className="space-y-2">
       <Field label="To">
@@ -98,6 +99,11 @@ function EmailPreview({ args }: { args: Record<string, unknown> }) {
       <div className="whitespace-pre-wrap rounded-md border bg-background/60 p-3 text-sm leading-relaxed">
         {String(args.body ?? "")}
       </div>
+      {awaitReply && (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <MailCheck className="size-3.5" /> Meridian will watch for the reply and tell you when it arrives.
+        </p>
+      )}
     </div>
   );
 }
@@ -178,8 +184,17 @@ function EventPreview({ proposal, onPick }: { proposal: Proposal; onPick?: (slot
       </div>
     );
   }
+  const reply = proposal.context.reply as
+    | { from?: { name?: string; email?: string }; snippet?: string }
+    | undefined;
   return (
     <div className="space-y-2">
+      {reply?.snippet && (
+        <blockquote className="border-l-2 pl-3 text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">{reply.from?.name || reply.from?.email}</span>{" "}
+          replied: “{reply.snippet}”
+        </blockquote>
+      )}
       <Field label="Title">
         <span className="font-medium">{String(args.title ?? "")}</span>
       </Field>
@@ -436,7 +451,7 @@ export function ProposalCard({ proposal: initial }: { proposal: Proposal }) {
         {editing ? (
           <Editor proposal={proposal} onDone={() => setEditing(false)} />
         ) : isEmail ? (
-          <EmailPreview args={proposal.arguments} />
+          <EmailPreview args={proposal.arguments} awaitReply={proposal.context.await_reply === true} />
         ) : proposal.server === "calendar" ? (
           <EventPreview proposal={proposal} onPick={pending && !edit.isPending ? pickSlot : undefined} />
         ) : (
