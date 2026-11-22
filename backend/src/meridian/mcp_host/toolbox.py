@@ -132,6 +132,7 @@ class MCPToolBox:
         self.untrusted_seen: set[str] = set()
         # The latest free slots found in this run, offered as alternatives on the booking card.
         self.last_slots: list[dict[str, Any]] = []
+        self.last_slots_people: set[str] = set()
 
     def _offered(self, agent: str) -> list[HostedTool]:
         return [
@@ -190,6 +191,7 @@ class MCPToolBox:
             self.untrusted_seen.add(server)
         if (server, tool) == ("calendar", "find_slots") and not result.is_error and result.structured_content:
             self.last_slots = list(result.structured_content.get("slots") or [])
+            self.last_slots_people = {str(p).lower() for p in result.structured_content.get("checked") or []}
         read_only = hosted.tool.annotations is not None and hosted.tool.annotations.read_only_hint is True
         if not read_only and self.actions is not None:
             await self.actions.record(
@@ -200,6 +202,18 @@ class MCPToolBox:
                 detail={"arguments": arguments, "result": result.structured_content},
             )
         return render(result, server=server, untrusted=hosted.server.untrusted_content)
+
+    def _awaits_reply(
+        self, which: tuple[str, str], arguments: dict[str, Any], options: dict[str, Any]
+    ) -> bool:
+        """Explicit await_reply wins. Otherwise, an email to someone the calendar agent just found free
+        times with (in this run) is offering those times, so Meridian watches for the answer."""
+        if which != ("gmail", "send_email"):
+            return False
+        if AWAIT_REPLY in options:
+            return options[AWAIT_REPLY] is True
+        recipients = {str(a).lower() for a in arguments.get("to") or []}
+        return bool(self.last_slots and recipients & self.last_slots_people)
 
     async def _propose(self, agent: str, hosted: HostedTool, arguments: dict[str, Any]) -> ToolOutcome:
         if self.actions is None:  # pragma: no cover - confirm tools are not offered without a sink
@@ -228,7 +242,7 @@ class MCPToolBox:
                     is_error=True,
                 )
             context[label] = found.structured_content
-        if options.get(AWAIT_REPLY) is True:
+        if self._awaits_reply(which, arguments, options):
             context[AWAIT_REPLY] = True
         if self.last_slots and (which == ("calendar", "create_event") or context.get(AWAIT_REPLY)):
             context["slots"] = self.last_slots

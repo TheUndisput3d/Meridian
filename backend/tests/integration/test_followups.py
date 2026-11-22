@@ -130,3 +130,35 @@ async def test_scheduler_enqueues_each_period_once(clean_database) -> None:
         runs = list(await session.scalars(select(ScheduleRun)))
     assert kinds == ["brief.daily", "followups.check", "followups.check"]
     assert len(runs) == 3
+
+
+async def test_an_email_to_someone_just_offered_slots_awaits_the_reply(box, clean_database) -> None:
+    async with box() as toolbox:
+        await toolbox.call(
+            "calendar",
+            "calendar__find_slots",
+            {"start": "2027-01-11", "end": "2027-01-15", "attendees": ["sam@northwind.example"]},
+        )
+        await toolbox.call(
+            "mail",
+            "gmail__send_email",
+            {"to": ["sam@northwind.example"], "subject": "Sync?", "body": "Times?"},
+        )
+        await toolbox.call(
+            "mail", "gmail__send_email", {"to": ["dana@acme.example"], "subject": "Unrelated", "body": "Hi"}
+        )
+        await toolbox.call(
+            "mail",
+            "gmail__send_email",
+            {
+                "to": ["sam@northwind.example"],
+                "subject": "FYI",
+                "body": "No reply needed",
+                "await_reply": False,
+            },
+        )
+    sam, dana, fyi = await proposals(clean_database)
+    assert sam.context["await_reply"] is True
+    assert len(sam.context["slots"]) == 3
+    assert "await_reply" not in dana.context
+    assert "await_reply" not in fyi.context
