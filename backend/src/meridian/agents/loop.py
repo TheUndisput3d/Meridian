@@ -39,6 +39,7 @@ async def run_specialist(
     steps = 0
     text = ""
     ok = True
+    nudged = False
     while True:
         steps += 1
         response = await ctx.call_model(
@@ -58,6 +59,14 @@ async def run_specialist(
         if response.stop_reason == "refusal":
             text, ok = "The model declined this request.", False
             break
+        if not response.tool_calls and not response.text.strip() and not nudged:
+            # Small local models sometimes return nothing (a tool call the server failed to parse).
+            # One nudge recovers most of these; a second empty reply ends the step.
+            nudged = True
+            messages.append(
+                Message.user("Your reply was empty. Call the tool the goal needs, or report in text.")
+            )
+            continue
         if not response.tool_calls:
             break
         if steps >= ctx.limits.specialist_steps:

@@ -190,6 +190,21 @@ async def test_specialist_tool_errors_are_returned_to_the_model() -> None:
     assert await run(ctx, "claude-balanced", "tomorrow?") == "I couldn't reach your calendar."
 
 
+async def test_an_empty_specialist_reply_is_nudged_once() -> None:
+    fake = ScriptedLLM(
+        [
+            Step(json={"clarify": "", "steps": [{"agent": "calendar", "goal": "events today"}]}),
+            Step(text=""),
+            Step(tool_calls=[("calendar__list_events", {"day": "2026-12-11"})]),
+            Step(text="Standup 09:00"),
+            Step(text="You have Standup at 9."),
+        ]
+    )
+    ctx, rec = make_ctx(fake, "open-local", "ollama", toolbox())
+    assert await run(ctx, "open-local", "what's on today?") == "You have Standup at 9."
+    assert any(k == "agent.tool" for k, _ in rec.events)
+
+
 async def test_specialist_step_limit_is_enforced() -> None:
     loop_forever = lambda req: Step(tool_calls=[("calendar__list_events", {"day": "x"})])  # noqa: E731
     fake = ScriptedLLM(
