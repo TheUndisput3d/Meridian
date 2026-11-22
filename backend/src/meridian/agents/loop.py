@@ -24,13 +24,18 @@ def _preview(arguments: dict) -> str:
     return text if len(text) <= 160 else text[:157] + "..."
 
 
-async def run_specialist(ctx: RunContext, spec: AgentSpec, goal: str, *, call_id: str) -> SpecialistReport:
+async def run_specialist(
+    ctx: RunContext, spec: AgentSpec, goal: str, *, call_id: str, background: str = ""
+) -> SpecialistReport:
     started = time.perf_counter()
     await ctx.recorder.emit("agent.started", {"agent": spec.name, "goal": goal, "call_id": call_id})
     tools = await ctx.tools.tools_for(spec.name)
     capabilities = ctx.gateway.model_for("specialist").capabilities
     system = prompt("specialist").format(title=spec.title, description=spec.description)
-    messages = [Message.user(f"Current time: {ctx.now.isoformat()} ({ctx.timezone}).\n\nGoal: {goal}")]
+    task = f"Current time: {ctx.now.isoformat()} ({ctx.timezone}).\n\nGoal: {goal}"
+    if background:
+        task += f"\n\nResults from earlier steps, to use for this goal:\n\n{background}"
+    messages = [Message.user(task)]
     steps = 0
     text = ""
     ok = True

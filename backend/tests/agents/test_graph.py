@@ -262,6 +262,30 @@ async def test_scaffolded_plans_delegates_and_composes() -> None:
     assert rec.answer == "You have Standup at 9."
 
 
+async def test_scaffolded_steps_run_in_order_and_see_earlier_reports() -> None:
+    plan = Step(
+        json={
+            "clarify": "",
+            "steps": [
+                {"agent": "calendar", "goal": "find free slots with Priya"},
+                {"agent": "mail", "goal": "email Priya the slots"},
+            ],
+        }
+    )
+
+    def mail_step(req: ChatRequest) -> Step:
+        task = req.messages[0].text
+        assert "Goal: email Priya the slots" in task
+        assert "Tue 09:00, Wed 09:00" in task  # the calendar step's report
+        return Step(text="Proposed the email.")
+
+    fake = ScriptedLLM([plan, Step(text="Free: Tue 09:00, Wed 09:00"), mail_step, Step(text="Done.")])
+    ctx, rec = make_ctx(fake, "open-local", "ollama", toolbox())
+    assert await run(ctx, "open-local", "find a time with Priya and email her") == "Done."
+    started = [d["goal"] for k, d in rec.events if k == "agent.started"]
+    assert started == ["find free slots with Priya", "email Priya the slots"]  # the timeline stays clean
+
+
 async def test_scaffolded_repairs_invalid_plan_json_once() -> None:
     fake = ScriptedLLM([Step(text="not json"), Step(json={"clarify": "", "steps": []}), Step(text="ok")])
     ctx, _ = make_ctx(fake, "open-local", "ollama", toolbox())
