@@ -20,6 +20,7 @@ import { ConversationPage, NewChatPage } from "@/features/chat/chat-page";
 import { CalendarPage } from "@/features/google/calendar-page";
 import { InboxPage } from "@/features/google/inbox-page";
 import { TasksPage } from "@/features/google/tasks-page";
+import { MemoryPage } from "@/features/memory/memory-page";
 import { SettingsPage, type SettingsSearch } from "@/features/settings/settings-page";
 
 function AuthGate() {
@@ -91,8 +92,22 @@ const activityRoute = createRoute({
   component: ActivityPage,
 });
 
-const pageRoutes = [inboxRoute, calendarRoute, tasksRoute, approvalsRoute, activityRoute, settingsRoute];
-const BUILT = new Set(["/inbox", "/calendar", "/tasks", "/approvals", "/activity", "/settings"]);
+const memoryRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/memory",
+  component: MemoryPage,
+});
+
+const pageRoutes = [
+  inboxRoute,
+  calendarRoute,
+  tasksRoute,
+  approvalsRoute,
+  activityRoute,
+  memoryRoute,
+  settingsRoute,
+];
+const BUILT = new Set<string>(pageRoutes.map((r) => r.fullPath));
 
 const placeholderRoutes = NAV_SECTIONS.flatMap((s) => s.items)
   .filter((item) => item.to !== "/" && !BUILT.has(item.to))
