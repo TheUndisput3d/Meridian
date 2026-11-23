@@ -30,6 +30,8 @@ class RunContext:
     limits: Limits
     now: datetime
     timezone: str = "UTC"
+    # What Meridian remembers about the owner (profile, people, facts), for the agents' prompts.
+    owner_note: str = ""
     # Per-agent model usage, for the message footer: agent -> {"model", "calls"}.
     agents_used: dict[str, dict[str, Any]] = field(default_factory=dict)
     check_cancelled: Callable[[], Awaitable[None]] | None = None

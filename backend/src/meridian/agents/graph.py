@@ -93,7 +93,10 @@ def report_block(report: Report) -> str:
 
 
 def time_note(ctx: RunContext) -> str:
-    return f"[Current time: {ctx.now.isoformat()} ({ctx.timezone})]"
+    note = f"[Current time: {ctx.now.isoformat()} ({ctx.timezone})]"
+    if ctx.owner_note:
+        note += f"\n[What you know about the owner]\n{ctx.owner_note}\n[End]"
+    return note
 
 
 # --------------------------------------------------------------------------- shared specialist node

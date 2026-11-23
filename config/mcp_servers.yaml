@@ -1,7 +1,8 @@
 # MCP servers the agents can use. Which agent may use which server is set in
 # backend/src/meridian/agents/specs.py; this file says how to reach each server and how far to trust it.
 #
-#   transport:          http (Streamable HTTP) or stdio (a local subprocess)
+#   transport:          http (Streamable HTTP), stdio (a local subprocess) or internal (in-process,
+#                       for first-party servers that need the database)
 #   trust:              first_party | trusted | untrusted. Only read-only tools ever run without the
 #                       owner's confirmation, whatever the trust level.
 #   untrusted_content:  results include text written by other people (emails, web pages); it is
@@ -9,6 +10,7 @@
 #   service_auth:       send the internal service token (first-party servers on the private network)
 #   requires:           integrations that must be connected first (e.g. google)
 #   public_urls_only:   refuse calls whose "url" argument resolves to a private or internal address
+#   no_writes_after_untrusted: refuse writes once the run has read text written by others
 #
 # ${VAR:-default} is expanded from the environment.
 
@@ -57,3 +59,9 @@ servers:
     trust: trusted
     untrusted_content: true
     public_urls_only: true
+
+  # First-party servers that need the database run inside the worker (and the API), not in the hub.
+  memory:
+    title: Memory
+    transport: internal
+    no_writes_after_untrusted: true

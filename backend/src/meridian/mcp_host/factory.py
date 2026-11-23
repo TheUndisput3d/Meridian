@@ -6,6 +6,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 
+from mcp.server.mcpserver import MCPServer
+
 from meridian.actions.sink import ActionSink
 from meridian.agents.specs import SPECIALISTS
 from meridian.agents.tools import RunScope, ToolBox
@@ -40,13 +42,17 @@ def mcp_toolbox_factory(
     service_token: str | None,
     checks: ReadinessChecks,
     actions: Callable[[RunScope], ActionSink] | None = None,
+    internal: Mapping[str, MCPServer] | None = None,
 ) -> Callable[[RunScope], AbstractAsyncContextManager[ToolBox]]:
-    """``actions`` makes the run's action sink; without it, tools needing approval are not offered."""
+    """``actions`` makes the run's action sink; without it, tools needing approval are not offered.
+    ``internal`` provides the in-process servers (``transport: internal``) by name."""
     servers = load_servers(config, env)
 
     @asynccontextmanager
     async def open_toolbox(scope: RunScope) -> AsyncIterator[ToolBox]:
-        async with MCPHost(await ready_servers(servers, checks), service_token=service_token) as host:
+        async with MCPHost(
+            await ready_servers(servers, checks), service_token=service_token, in_process=dict(internal or {})
+        ) as host:
             yield MCPToolBox(host, ASSIGNMENTS, actions=actions(scope) if actions else None)
 
     return open_toolbox

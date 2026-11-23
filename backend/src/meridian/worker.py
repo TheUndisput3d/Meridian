@@ -25,6 +25,7 @@ from meridian.google.vault import google_connected
 from meridian.llm.catalog import default_config_dir, get_catalog
 from meridian.mcp_host.factory import mcp_toolbox_factory
 from meridian.mcp_host.hub_client import HubClient
+from meridian.mcp_servers.memory import build_memory_server
 from meridian.settings import get_settings
 from meridian.workflows.brief import BRIEF_JOB, DailyBrief
 from meridian.workflows.followups import CHECK_JOB, FollowUpWatcher
@@ -45,15 +46,18 @@ async def main() -> None:
     def actions(scope: RunScope) -> DbActionSink:
         return DbActionSink(db, scope)
 
+    # First-party servers that need the database run in this process (see mcp_servers.yaml).
+    internal = {"memory": build_memory_server(db)}
     toolbox = mcp_toolbox_factory(
         default_config_dir() / "mcp_servers.yaml",
         env,
         service_token=token,
         checks={"google": google_ready},
         actions=actions if signing_key else None,
+        internal=internal,
     )
     runner = AgentRunner(db, settings, get_catalog(), toolbox=toolbox)
-    hub = HubClient(settings.mcp_hub_url, token)
+    hub = HubClient(settings.mcp_hub_url, token, in_process=internal)
     executor = ActionExecutor(db, hub, signing_key)
     watcher = FollowUpWatcher(db, hub)
     schedules = [

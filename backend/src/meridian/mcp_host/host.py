@@ -81,6 +81,10 @@ class MCPHost:
     def _client(self, server: ServerConfig) -> Client:
         if server.name in self._in_process:
             return Client(self._in_process[server.name])
+        if server.transport == "internal":
+            raise ServerUnavailableError(
+                f"{server.name} runs in-process, but this process does not provide it"
+            )
         if server.transport == "stdio":
             return Client(StdioServerParameters(command=server.command, args=list(server.args)))
         headers = (

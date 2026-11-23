@@ -33,6 +33,8 @@ async def run_specialist(
     capabilities = ctx.gateway.model_for("specialist").capabilities
     system = prompt("specialist").format(title=spec.title, description=spec.description)
     task = f"Current time: {ctx.now.isoformat()} ({ctx.timezone}).\n\nGoal: {goal}"
+    if ctx.owner_note:
+        task += f"\n\nWhat you know about the owner:\n{ctx.owner_note}"
     if background:
         task += f"\n\nResults from earlier steps, to use for this goal:\n\n{background}"
     messages = [Message.user(task)]

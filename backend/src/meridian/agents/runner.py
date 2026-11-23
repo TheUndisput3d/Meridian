@@ -27,6 +27,7 @@ from meridian.llm.catalog import Catalog, Mode
 from meridian.llm.gateway import Gateway, PaidProviderNotAllowedError
 from meridian.llm.models import UsageEntry
 from meridian.llm.types import LLMError
+from meridian.memory import service as memory
 from meridian.settings import Settings
 
 log = get_logger(__name__)
@@ -123,13 +124,17 @@ class AgentRunner:
                 if await session.scalar(select(Run.cancel_requested).where(Run.id == run_id)):
                     raise RunCancelledError
 
+        async with self.db.session() as session:
+            profile = await memory.get_profile(session)
+            owner_note = await memory.owner_note(session)
         ctx = RunContext(
             gateway=gateway,
             recorder=recorder,
             tools=tools,
             limits=limits,
             now=datetime.now(UTC).replace(microsecond=0),
-            timezone=self.settings.owner_timezone,
+            timezone=profile.timezone or self.settings.owner_timezone,
+            owner_note=owner_note,
             check_cancelled=check_cancelled,
         )
         await recorder.emit("run.started", _mode_info(mode))

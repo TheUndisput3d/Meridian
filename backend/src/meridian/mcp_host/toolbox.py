@@ -170,6 +170,15 @@ class MCPToolBox:
         if hosted is None:
             return ToolOutcome(f"Tool {name} is not available to the {agent} agent.", is_error=True)
         arguments = {k: v for k, v in arguments.items() if k != TOKEN_ARGUMENT}
+        read_only = hosted.tool.annotations is not None and hosted.tool.annotations.read_only_hint is True
+        if hosted.server.no_writes_after_untrusted and not read_only and self.untrusted_seen:
+            log.warning("mcp.write_refused_after_untrusted", server=server, tool=tool)
+            return ToolOutcome(
+                f"{hosted.server.title} can't be changed in a turn that has read content written by others "
+                f"({', '.join(sorted(self.untrusted_seen))}). Tell the owner what you would have saved; they "
+                "can ask for it directly.",
+                is_error=True,
+            )
         if hosted.decision == "confirm":
             return await self._propose(agent, hosted, arguments)
         if hosted.server.public_urls_only and isinstance(arguments.get("url"), str):
@@ -192,7 +201,6 @@ class MCPToolBox:
         if (server, tool) == ("calendar", "find_slots") and not result.is_error and result.structured_content:
             self.last_slots = list(result.structured_content.get("slots") or [])
             self.last_slots_people = {str(p).lower() for p in result.structured_content.get("checked") or []}
-        read_only = hosted.tool.annotations is not None and hosted.tool.annotations.read_only_hint is True
         if not read_only and self.actions is not None:
             await self.actions.record(
                 server=server,
