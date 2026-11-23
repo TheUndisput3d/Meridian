@@ -99,14 +99,18 @@ def time_note(ctx: RunContext) -> str:
 # --------------------------------------------------------------------------- shared specialist node
 
 
-async def specialist_node(task: Delegation, runtime: Runtime[RunContext]) -> dict[str, Any]:
+async def specialist_node(
+    task: Delegation, runtime: Runtime[RunContext], *, background: str = ""
+) -> dict[str, Any]:
     ctx = runtime.context
     spec = SPECIALISTS.get(task["agent"])
     if spec is None:
         text, ok = f"There is no {task['agent']} agent.", False
     else:
         try:
-            result = await run_specialist(ctx, spec, task["goal"], call_id=task["call_id"])
+            result = await run_specialist(
+                ctx, spec, task["goal"], call_id=task["call_id"], background=background
+            )
             text, ok = result.text, result.ok
         except LLMError as error:
             await ctx.recorder.emit(
@@ -278,20 +282,32 @@ async def compose_node(state: State, runtime: Runtime[RunContext]) -> dict[str, 
     return {"final": response.text}
 
 
-def route_plan(state: State) -> list[Send] | str:
-    pending = state.get("pending") or []
-    return [Send("specialist", d) for d in pending] if pending else "compose"
+async def steps_node(state: State, runtime: Runtime[RunContext]) -> dict[str, Any]:
+    """Run the plan's steps in order; each one sees the earlier steps' reports.
+
+    Small local models get one model call at a time anyway, and later steps often need earlier
+    results (find free times, then email them), so order beats parallelism here.
+    """
+    reports: list[Report] = []
+    for task in state.get("pending") or []:
+        background = "\n\n".join(report_block(r) for r in reports)
+        out = await specialist_node(task, runtime, background=background)
+        reports.extend(out["reports"])
+    return {"reports": reports, "pending": []}
+
+
+def route_plan(state: State) -> str:
+    return "steps" if state.get("pending") else "compose"
 
 
 def build_scaffolded_graph() -> Any:
     graph = StateGraph(State, context_schema=RunContext)
     graph.add_node("plan", plan_node)
-    # The specialist node receives a Send payload (Delegation), which add_node's overloads do not type.
-    graph.add_node("specialist", specialist_node, input_schema=Delegation)  # type: ignore[call-overload]
+    graph.add_node("steps", steps_node)
     graph.add_node("compose", compose_node)
     graph.add_edge(START, "plan")
-    graph.add_conditional_edges("plan", route_plan, ["specialist", "compose"])
-    graph.add_edge("specialist", "compose")
+    graph.add_conditional_edges("plan", route_plan, ["steps", "compose"])
+    graph.add_edge("steps", "compose")
     graph.add_edge("compose", END)
     return graph.compile()
 

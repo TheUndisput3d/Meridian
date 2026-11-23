@@ -30,6 +30,7 @@ EXPECTED_CLASSES = {
         "list_events": "read",
         "freebusy": "read",
         "get_event": "read",
+        "find_slots": "read",
         "create_event": "outward",
         "update_event": "outward_destructive",
         "cancel_event": "outward_destructive",
@@ -205,3 +206,50 @@ async def test_list_tasks_filters_by_due_window(source) -> None:
     bad = await call(server, "list_tasks", {"due_before": "Friday"})
     assert bad.is_error
     assert "ISO dates" in bad.content[0].text
+
+
+async def test_find_slots_avoids_everyone_s_busy_time(source) -> None:
+    data = (
+        await call(
+            build_calendar_server(source),
+            "find_slots",
+            {
+                "start": "2026-12-16",
+                "end": "2026-12-16",
+                "attendees": ["sam@northwind.example"],
+                "earliest": "13:00",
+                "count": 5,
+            },
+        )
+    ).structured_content
+    assert data["checked"] == ["alex@example.com", "sam@northwind.example"]
+    starts = [s["start"] for s in data["slots"]]
+    assert starts
+    assert all(s >= "2026-12-16T15:30" for s in starts)
+    assert "share their calendar" in data["note"]
+
+
+async def test_find_slots_never_offers_the_past_or_weekends(source) -> None:
+    data = (
+        await call(build_calendar_server(source), "find_slots", {"start": "2026-12-09", "end": "2026-12-14"})
+    ).structured_content
+    days = {s["start"][:10] for s in data["slots"]}
+    assert "2026-12-12" not in days
+    assert "2026-12-13" not in days
+    assert all(s["start"] >= "2026-12-09T09:00" for s in data["slots"])
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"duration_minutes": 0},
+        {"earliest": "18:00", "latest": "09:00"},
+        {"earliest": "noon"},
+        {"attendees": ["not an address"]},
+    ],
+)
+async def test_find_slots_rejects_bad_input(source, args) -> None:
+    result = await call(
+        build_calendar_server(source), "find_slots", {"start": "2026-12-16", "end": "2026-12-17"} | args
+    )
+    assert result.is_error

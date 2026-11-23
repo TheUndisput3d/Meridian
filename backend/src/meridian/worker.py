@@ -10,13 +10,14 @@ import asyncio
 import os
 import signal
 import socket
+from datetime import time, timedelta
 
 from meridian.actions.executor import ActionExecutor
 from meridian.actions.proposals import EXECUTE_JOB
 from meridian.actions.sink import DbActionSink
 from meridian.agents.runner import AgentRunner
 from meridian.agents.tools import RunScope
-from meridian.conversations.routes import AGENT_RUN_JOB
+from meridian.conversations.service import AGENT_RUN_JOB
 from meridian.core.db import Database
 from meridian.core.logging import configure_logging
 from meridian.core.worker import Worker
@@ -25,6 +26,9 @@ from meridian.llm.catalog import default_config_dir, get_catalog
 from meridian.mcp_host.factory import mcp_toolbox_factory
 from meridian.mcp_host.hub_client import HubClient
 from meridian.settings import get_settings
+from meridian.workflows.brief import BRIEF_JOB, DailyBrief
+from meridian.workflows.followups import CHECK_JOB, FollowUpWatcher
+from meridian.workflows.scheduler import Schedule, Scheduler
 
 
 async def main() -> None:
@@ -49,7 +53,15 @@ async def main() -> None:
         actions=actions if signing_key else None,
     )
     runner = AgentRunner(db, settings, get_catalog(), toolbox=toolbox)
-    executor = ActionExecutor(db, HubClient(settings.mcp_hub_url, token), signing_key)
+    hub = HubClient(settings.mcp_hub_url, token)
+    executor = ActionExecutor(db, hub, signing_key)
+    watcher = FollowUpWatcher(db, hub)
+    schedules = [
+        Schedule("followups", CHECK_JOB, every=timedelta(minutes=settings.followup_check_minutes)),
+    ]
+    if settings.daily_brief_at:
+        schedules.append(Schedule("brief", BRIEF_JOB, daily_at=time.fromisoformat(settings.daily_brief_at)))
+    scheduler = Scheduler(db, schedules, settings.owner_timezone)
     base = f"{socket.gethostname()}:{os.getpid()}"
     workers = [
         Worker(
@@ -61,7 +73,7 @@ async def main() -> None:
         ),
         Worker(
             db,
-            {EXECUTE_JOB: executor},
+            {EXECUTE_JOB: executor, CHECK_JOB: watcher, BRIEF_JOB: DailyBrief(db, settings)},
             listen_dsn=settings.asyncpg_dsn,
             lease_seconds=60,
             name=f"{base}:actions",
@@ -69,10 +81,10 @@ async def main() -> None:
     ]
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
-        for worker in workers:
-            loop.add_signal_handler(sig, worker.stop)
+        for stop in [*(w.stop for w in workers), scheduler.stop]:
+            loop.add_signal_handler(sig, stop)
     try:
-        await asyncio.gather(*(w.run_forever() for w in workers))
+        await asyncio.gather(*(w.run_forever() for w in workers), scheduler.run_forever())
     finally:
         await db.dispose()
 

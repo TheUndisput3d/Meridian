@@ -190,6 +190,21 @@ async def test_specialist_tool_errors_are_returned_to_the_model() -> None:
     assert await run(ctx, "claude-balanced", "tomorrow?") == "I couldn't reach your calendar."
 
 
+async def test_an_empty_specialist_reply_is_nudged_once() -> None:
+    fake = ScriptedLLM(
+        [
+            Step(json={"clarify": "", "steps": [{"agent": "calendar", "goal": "events today"}]}),
+            Step(text=""),
+            Step(tool_calls=[("calendar__list_events", {"day": "2026-12-11"})]),
+            Step(text="Standup 09:00"),
+            Step(text="You have Standup at 9."),
+        ]
+    )
+    ctx, rec = make_ctx(fake, "open-local", "ollama", toolbox())
+    assert await run(ctx, "open-local", "what's on today?") == "You have Standup at 9."
+    assert any(k == "agent.tool" for k, _ in rec.events)
+
+
 async def test_specialist_step_limit_is_enforced() -> None:
     loop_forever = lambda req: Step(tool_calls=[("calendar__list_events", {"day": "x"})])  # noqa: E731
     fake = ScriptedLLM(
@@ -260,6 +275,30 @@ async def test_scaffolded_plans_delegates_and_composes() -> None:
     ctx, rec = make_ctx(fake, "open-local", "ollama", toolbox())
     assert await run(ctx, "open-local", "what's tomorrow?") == "You have Standup at 9."
     assert rec.answer == "You have Standup at 9."
+
+
+async def test_scaffolded_steps_run_in_order_and_see_earlier_reports() -> None:
+    plan = Step(
+        json={
+            "clarify": "",
+            "steps": [
+                {"agent": "calendar", "goal": "find free slots with Priya"},
+                {"agent": "mail", "goal": "email Priya the slots"},
+            ],
+        }
+    )
+
+    def mail_step(req: ChatRequest) -> Step:
+        task = req.messages[0].text
+        assert "Goal: email Priya the slots" in task
+        assert "Tue 09:00, Wed 09:00" in task  # the calendar step's report
+        return Step(text="Proposed the email.")
+
+    fake = ScriptedLLM([plan, Step(text="Free: Tue 09:00, Wed 09:00"), mail_step, Step(text="Done.")])
+    ctx, rec = make_ctx(fake, "open-local", "ollama", toolbox())
+    assert await run(ctx, "open-local", "find a time with Priya and email her") == "Done."
+    started = [d["goal"] for k, d in rec.events if k == "agent.started"]
+    assert started == ["find free slots with Priya", "email Priya the slots"]  # the timeline stays clean
 
 
 async def test_scaffolded_repairs_invalid_plan_json_once() -> None:

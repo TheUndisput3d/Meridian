@@ -18,13 +18,12 @@ from meridian.actions.proposals import ProposalOut
 from meridian.api.deps import AppSettings, CurrentUser, DbSession
 from meridian.conversations.events import EventHub, Subscription, events_after
 from meridian.conversations.models import RUN_TERMINAL, ChatMessage, Conversation, Run
-from meridian.core import jobs
+from meridian.conversations.service import ModeUnavailableError, resolve_mode, start_turn
 from meridian.core.errors import AppError
 from meridian.llm.catalog import get_catalog
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
-AGENT_RUN_JOB = "agent.run"
 KEEPALIVE_SECONDS = 15.0
 
 
@@ -207,39 +206,13 @@ async def send_message(
             409, "Still working on the previous message", "Wait for it to finish or stop it first."
         )
 
-    catalog = get_catalog()
-    env = settings.provider_env()
-    mode_id = body.mode_id or conversation.mode_id
-    if mode_id is None:
-        try:
-            mode_id = catalog.default_mode(env).id
-        except LookupError:
-            raise AppError(503, "No model mode is available", "Configure a model provider in .env.") from None
-    if mode_id not in catalog.modes:
-        raise AppError(422, "Unknown mode", f"No mode named {mode_id!r}.")
-    status = catalog.status(catalog.mode(mode_id), env)
-    if not status.available:
-        raise AppError(422, f"{status.mode.label} is not available", status.reason)
-
-    message = ChatMessage(conversation_id=conversation_id, role="user", content=body.content.strip(), meta={})
-    db.add(message)
-    await db.flush()
-    run = Run(conversation_id=conversation_id, user_message_id=message.id, mode_id=mode_id, status="queued")
-    db.add(run)
-    await db.flush()
-    message.run_id = run.id
-    conversation.mode_id = mode_id
-    if conversation.title == "New chat":
-        conversation.title = _title_from(body.content)
-    await jobs.enqueue(db, AGENT_RUN_JOB, {"run_id": str(run.id)}, max_attempts=2)
-    await db.flush()
+    try:
+        mode_id = resolve_mode(settings, body.mode_id, conversation.mode_id)
+    except ModeUnavailableError as error:
+        raise AppError(error.status, error.title, error.detail) from None
+    message, run = await start_turn(db, conversation, body.content, mode_id)
     await db.refresh(message)
     return SendResult(message=_msg(message), run=_run(run))
-
-
-def _title_from(content: str) -> str:
-    first_line = " ".join(content.strip().split())
-    return first_line if len(first_line) <= 60 else first_line[:57].rstrip() + "…"
 
 
 @router.post("/runs/{run_id}/cancel", response_model=RunOut)

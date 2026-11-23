@@ -25,6 +25,10 @@ from meridian.google.models import (
 class GoogleClient(Protocol):
     async def profile(self) -> Profile: ...
 
+    def clock(self) -> datetime:
+        """The current time in this account's world (real time, or the simulated time in demo mode)."""
+        ...
+
     # Gmail ---------------------------------------------------------------------------------
     async def search_messages(self, query: str, max_results: int = 10) -> list[MessageSummary]:
         """Gmail search syntax (from:, to:, subject:, is:unread, newer_than:7d, label:, free text)."""

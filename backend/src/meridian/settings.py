@@ -42,6 +42,11 @@ class Settings(BaseSettings):
 
     # IANA timezone used for "today", working hours and dates until the owner sets a profile.
     owner_timezone: str = "UTC"
+    # How often threads awaiting a reply are checked.
+    followup_check_minutes: int = Field(default=2, ge=1, le=60)
+    # Local time (owner_timezone) for the scheduled daily brief, e.g. "08:00"; empty turns it off.
+    # It runs the agents in the default mode, so in a paid mode it costs a little every day.
+    daily_brief_at: str = Field(default="", pattern=r"^$|^([01]\d|2[0-3]):[0-5]\d$")
 
     # Google: "real" uses the connected account; "demo" uses the built-in FakeGoogle persona.
     google_mode: Literal["demo", "real"] = "real"

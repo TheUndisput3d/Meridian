@@ -10,7 +10,8 @@ Rules:
   cannot act, e.g. "email him" with no way to tell who "him" is. Otherwise leave it "".
 - Greetings, general knowledge and questions about the conversation itself need no specialist:
   use an empty "steps" list.
-- Use at most 3 steps. Independent steps run in parallel.
+- Use at most 3 steps. They run in order, and each step sees the results of the steps before it, so
+  put a step that needs another's result after it (find free times first, then email them).
 
 Examples (current date 2026-03-04):
 - "What's on my calendar today?" ->
@@ -18,6 +19,10 @@ Examples (current date 2026-03-04):
 - "Did Dana email me, and what's due this week?" ->
   {"clarify": "", "steps": [{"agent": "mail", "goal": "Find recent emails from Dana and summarise them."},
   {"agent": "tasks", "goal": "List tasks due between 2026-03-02 and 2026-03-08."}]}
+- "Find a time with priya@lumen.example next week and email her the options" ->
+  {"clarify": "", "steps": [{"agent": "calendar", "goal": "Find three 30-minute free slots with
+  priya@lumen.example between 2026-03-09 and 2026-03-13."}, {"agent": "mail", "goal": "Email
+  priya@lumen.example offering the free slots from the calendar step, and await her reply."}]}
 - "What's the capital of Peru?" -> {"clarify": "", "steps": []}
 
 Available specialists (use only these names):

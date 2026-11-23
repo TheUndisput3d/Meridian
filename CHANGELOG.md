@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-23
+
+Milestone M4: scheduling and background workflows.
+
+### Added
+- `calendar.find_slots`: deterministic free-slot search across the owner's and attendees' busy
+  times, with working hours, buffers, weekends, spreading across days and DST-safe wall-clock times.
+- Booking cards list the other free slots found in the run; picking one edits the proposal.
+- Follow-ups: emails that offer times are watched; a reply that clearly picks one becomes a
+  ready, flagged booking card, and any reply notifies the owner. Demo mode includes a contact who
+  answers straight away.
+- Notifications with a header bell, unread count, and mark-as-read.
+- A database-backed scheduler (once per period across workers) and an optional daily brief.
+- `clock()` on Google clients for a consistent "now" in demo mode and tests; ADR-005.
+
+### Changed
+- Scaffolded (local-model) plans run their steps in order, each seeing the earlier results.
+
+### Fixed
+- An empty reply from a small model (a tool call the server could not parse) gets one retry.
+
 ## [0.3.0] - 2026-11-20
 
 Milestone M3: actions with one-click approval.
