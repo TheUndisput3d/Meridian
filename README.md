@@ -8,10 +8,11 @@ your own Gmail and Google Calendar after you approve it with one click.
 It runs at full strength on Claude or OpenAI models, or entirely on open-source models (local via Ollama,
 or hosted) when you'd rather not pay, with an accuracy trade-off measured by its own eval harness.
 
-> **Status: early development (milestone M3 of 8, v0.3.0).** The agents read your Gmail, Calendar,
-> Contacts and Tasks through MCP servers, and send email and book, move or cancel meetings after you
-> approve each one with a click. Scheduling intelligence, Gmail sync and the daily brief come next; see the
-> [roadmap](#roadmap). This README only claims what currently runs.
+> **Status: early development (milestone M4 of 8, v0.4.0).** The agents read your Gmail, Calendar,
+> Contacts and Tasks through MCP servers. After you approve each action with a click, they send email and
+> book, move or cancel meetings. They find free times and email the options, watch for the reply and
+> prepare the booking. Memory, documents and web research come next; see the [roadmap](#roadmap). This
+> README only claims what currently runs.
 
 ![Chat answered by a local Qwen3 model, with the models, tokens, cost and time used](docs/images/chat.png)
 
@@ -50,6 +51,13 @@ or hosted) when you'd rather not pay, with an accuracy trade-off measured by its
   twice: the Message-ID and event id come from the approved proposal. Task changes run automatically and
   can be undone from **Activity**; **Approvals** lists everything waiting. See
   [ADR-004](docs/adr/004-approvals-and-execution.md).
+- **Scheduling that does the follow-through.** `calendar.find_slots` computes free times in code (your
+  timezone, working hours, buffers, other people's shared busy times, DST-safe), so no model does date
+  maths. When Meridian emails someone the times it found, it watches the thread. When they reply
+  "Tuesday works", you get a notification and a booking card for that slot, marked as chosen by their
+  email. A vague reply only notifies; it never guesses. Booking cards offer the other free slots as
+  one-click alternatives. An optional daily brief (`DAILY_BRIEF_AT=08:00`) runs your morning summary
+  and rings the bell. See [ADR-005](docs/adr/005-background-workflows.md).
 - **Demo mode** (`make up-demo`): a simulated Google account with a realistic inbox, calendar, contacts
   (including ambiguous names) and a prompt-injection email, so you can try everything without OAuth.
 - **Spending caps** per run, per day and per month, enforced before every paid call with a reserve/settle
@@ -57,6 +65,8 @@ or hosted) when you'd rather not pay, with an accuracy trade-off measured by its
 ![An email prepared by the mail agent, waiting for one-click approval](docs/images/confirm-email.png)
 
 ![The same card after approval: sent from Gmail, with a link to it](docs/images/email-sent.png)
+
+![Priya picked one of the offered times by email; the booking is ready, with the other slots one click away](docs/images/booking-from-reply.png)
 
 ![Inbox read through the Gmail MCP server, in demo mode](docs/images/inbox.png)
 
@@ -147,7 +157,7 @@ Install the git hooks with `uvx pre-commit install`.
 | **M1** ✅ | Agent core: LLM gateway with modes (Anthropic, OpenAI, OpenAI-compatible, Ollama), budgets, durable runs with streaming, orchestrator + specialists, chat UI |
 | **M2** ✅ | MCP host + Gmail/Calendar/Contacts/Tasks MCP servers, official time/fetch servers, Google OAuth with an encrypted token vault, FakeGoogle demo mode, Inbox/Calendar/Tasks screens |
 | **M3** ✅ | Confirm cards, signed approval tokens checked inside the MCP servers, exactly-once executor, Approvals, Activity and Undo |
-| M4 | Slot finding, Gmail sync, propose-times-by-email workflow, follow-up watcher, daily brief |
+| **M4** ✅ | Deterministic slot finding, propose-times-by-email with reply watching and ready bookings, notifications, scheduler, daily brief (Gmail history sync replaced by thread watching; see ADR-005) |
 | M5 | Memory, document knowledge base with cited answers, web research |
 | M6 | Reviewer agent, all model modes, bring-your-own MCP servers |
 | M7 | Agent eval harness comparing every mode on a simulated Google account |
