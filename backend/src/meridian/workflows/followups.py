@@ -279,7 +279,7 @@ class FollowUpWatcher:
                 session,
                 kind="reply",
                 title=f"{who} picked {_local(slot['start'], None):%a %d %b, %H:%M}",
-                body=f"Re: {followup.subject}. The booking is ready for your approval.",
+                body=f"Re: {followup.subject} — the booking is ready for your approval.",
                 link="/approvals",
             )
             return 1

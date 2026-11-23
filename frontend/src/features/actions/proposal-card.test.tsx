@@ -66,7 +66,7 @@ describe("ProposalCard", () => {
           })
         : json(email),
     );
-    const card = screen.getByRole("region", { name: /Email: Email to dana/ });
+    const card = screen.getByRole("region", { name: /^Email to dana/ });
     expect(within(card).getByText("dana@acme.example")).toBeInTheDocument();
     expect(within(card).getByText("Ten minutes late. Alex")).toBeInTheDocument();
     expect(within(card).getByText("Needs your approval")).toBeInTheDocument();

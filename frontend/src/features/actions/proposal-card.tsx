@@ -422,7 +422,7 @@ export function ProposalCard({ proposal: initial }: { proposal: Proposal }) {
 
   return (
     <section
-      aria-label={`${kind.label}: ${proposal.title}`}
+      aria-label={proposal.title}
       className={cn(
         "overflow-hidden rounded-xl border bg-surface shadow-sm animate-rise",
         pending && "border-warning/40",
