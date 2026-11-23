@@ -65,6 +65,7 @@ async def run_specialist(
             # Small local models sometimes return nothing (a tool call the server failed to parse).
             # One nudge recovers most of these; a second empty reply ends the step.
             nudged = True
+            messages.pop()  # the empty turn carries nothing, and some servers reject it
             messages.append(
                 Message.user("Your reply was empty. Call the tool the goal needs, or report in text.")
             )

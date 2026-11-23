@@ -191,11 +191,16 @@ async def test_specialist_tool_errors_are_returned_to_the_model() -> None:
 
 
 async def test_an_empty_specialist_reply_is_nudged_once() -> None:
+    def after_nudge(req: ChatRequest) -> Step:
+        assert [m.role for m in req.messages] == ["user", "user"]  # the empty turn was dropped
+        assert "Your reply was empty" in req.messages[-1].text
+        return Step(tool_calls=[("calendar__list_events", {"day": "2026-12-11"})])
+
     fake = ScriptedLLM(
         [
             Step(json={"clarify": "", "steps": [{"agent": "calendar", "goal": "events today"}]}),
             Step(text=""),
-            Step(tool_calls=[("calendar__list_events", {"day": "2026-12-11"})]),
+            after_nudge,
             Step(text="Standup 09:00"),
             Step(text="You have Standup at 9."),
         ]
