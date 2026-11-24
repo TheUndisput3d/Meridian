@@ -65,3 +65,8 @@ servers:
     title: Memory
     transport: internal
     no_writes_after_untrusted: true
+  knowledge:
+    title: Documents
+    transport: internal
+    # Uploaded documents can contain text written by others (a contract, a forwarded PDF).
+    untrusted_content: true

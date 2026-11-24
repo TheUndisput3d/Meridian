@@ -22,9 +22,12 @@ from meridian.core.db import Database
 from meridian.core.logging import configure_logging
 from meridian.core.worker import Worker
 from meridian.google.vault import google_connected
+from meridian.knowledge.embeddings import build_embedder, build_reranker
+from meridian.knowledge.service import INGEST_JOB, Ingestor
 from meridian.llm.catalog import default_config_dir, get_catalog
 from meridian.mcp_host.factory import mcp_toolbox_factory
 from meridian.mcp_host.hub_client import HubClient
+from meridian.mcp_servers.knowledge import build_knowledge_server
 from meridian.mcp_servers.memory import build_memory_server
 from meridian.settings import get_settings
 from meridian.workflows.brief import BRIEF_JOB, DailyBrief
@@ -47,7 +50,12 @@ async def main() -> None:
         return DbActionSink(db, scope)
 
     # First-party servers that need the database run in this process (see mcp_servers.yaml).
-    internal = {"memory": build_memory_server(db)}
+    embedder = build_embedder(settings.knowledge_embedder, settings.model_cache_dir)
+    reranker = build_reranker(settings.knowledge_reranker, settings.model_cache_dir)
+    internal = {
+        "memory": build_memory_server(db),
+        "knowledge": build_knowledge_server(db, embedder, reranker),
+    }
     toolbox = mcp_toolbox_factory(
         default_config_dir() / "mcp_servers.yaml",
         env,
@@ -81,6 +89,14 @@ async def main() -> None:
             listen_dsn=settings.asyncpg_dsn,
             lease_seconds=60,
             name=f"{base}:actions",
+        ),
+        # Indexing is CPU-heavy; its own loop keeps it from delaying approved actions.
+        Worker(
+            db,
+            {INGEST_JOB: Ingestor(db, embedder)},
+            listen_dsn=settings.asyncpg_dsn,
+            lease_seconds=120,
+            name=f"{base}:ingest",
         ),
     ]
     loop = asyncio.get_running_loop()
