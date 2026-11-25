@@ -212,16 +212,23 @@ async def test_an_empty_specialist_reply_is_nudged_once() -> None:
 
 async def test_specialist_step_limit_is_enforced() -> None:
     loop_forever = lambda req: Step(tool_calls=[("calendar__list_events", {"day": "x"})])  # noqa: E731
+
+    def report(req: ChatRequest) -> Step:
+        assert req.tools == []  # the last call can only report
+        assert "no steps left" in req.messages[-1].text
+        assert req.messages[-1].tool_results[0].content == "Not run: the step limit was reached."
+        return Step(text="Found Standup at 9; did not check Friday.")
+
     fake = ScriptedLLM(
         [Step(tool_calls=[("delegate_to_calendar", {"goal": "g"})])]
         + [loop_forever] * 3
-        + [Step(text="done")]
+        + [report, Step(text="done")]
     )
     ctx, rec = make_ctx(fake, "claude-balanced", "anthropic", toolbox(), Limits(specialist_steps=3))
     assert await run(ctx, "claude-balanced", "x") == "done"
     finished = next(d for t, d in rec.events if t == "agent.finished")
-    assert finished["ok"] is False
     assert finished["steps"] == 3
+    assert finished["summary"] == "(Stopped at the step limit) Found Standup at 9; did not check Friday."
 
 
 async def test_orchestrator_turn_limit_forces_a_final_answer() -> None:

@@ -16,5 +16,5 @@ class Limits:
     run_deadline_seconds: float = 240.0
 
 
-# Small local models are slower; give them more wall-clock time but fewer steps.
-LOCAL_LIMITS = Limits(specialist_steps=4, delegations_per_turn=3, run_deadline_seconds=600.0)
+# Local models: more wall-clock time, a few fewer steps (search, search, read, answer fits in 6).
+LOCAL_LIMITS = Limits(specialist_steps=6, delegations_per_turn=3, run_deadline_seconds=600.0)

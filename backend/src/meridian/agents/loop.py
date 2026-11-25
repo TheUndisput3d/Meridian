@@ -73,7 +73,32 @@ async def run_specialist(
         if not response.tool_calls:
             break
         if steps >= ctx.limits.specialist_steps:
-            text, ok = f"Stopped after {steps} steps without finishing. Last notes: {text}".strip(), False
+            # Out of steps: don't throw away what was found. Answer the pending calls as skipped and
+            # ask once, with no tools, for a report of what is known and what is left undone.
+            skipped = [
+                ToolResult(c.id, "Not run: the step limit was reached.", True) for c in response.tool_calls
+            ]
+            messages.append(
+                Message(
+                    role="user",
+                    tool_results=skipped,
+                    text="You have no steps left. Report now, in text, what you found and what is not done.",
+                )
+            )
+            final = await ctx.call_model(
+                spec.name,
+                "specialist",
+                ChatRequest(
+                    model="", system=system, messages=messages, max_tokens=ctx.limits.specialist_max_tokens
+                ),
+            )
+            text = final.text.strip()
+            ok = bool(text)
+            text = (
+                f"(Stopped at the step limit) {text}"
+                if text
+                else f"Stopped after {steps} steps without finishing."
+            )
             break
         results = []
         for call in response.tool_calls:
