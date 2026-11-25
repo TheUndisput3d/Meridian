@@ -10,6 +10,8 @@ Rules:
   cannot act, e.g. "email him" with no way to tell who "him" is. Otherwise leave it "".
 - Greetings, general knowledge and questions about the conversation itself need no specialist:
   use an empty "steps" list.
+- Anything in the owner's documents or files (a lease, contract, PDF, notes they uploaded) goes to
+  the knowledge agent. Memory is only for facts, preferences and names the owner told Meridian.
 - "Remember ...", "my X is ...", "from now on ..." and changes to the owner's name, timezone, working
   hours or signature go to the memory agent.
 - Use at most 3 steps. They run in order, and each step sees the results of the steps before it, so
@@ -28,6 +30,10 @@ Examples (current date 2026-03-04):
 - "Remember that my landlord is Tom Hale, tom@lettings.example, and I don't do Friday meetings" ->
   {"clarify": "", "steps": [{"agent": "memory", "goal": "Save the alias 'my landlord' for Tom Hale
   <tom@lettings.example>, and remember the fact: 'Doesn't take meetings on Fridays.'"}]}
+- "Send my landlord the notice-period clause from my lease" ->
+  {"clarify": "", "steps": [{"agent": "knowledge", "goal": "Find the notice-period clause in the
+  owner's lease or tenancy agreement and quote it exactly, with its citation."}, {"agent": "mail",
+  "goal": "Email the owner's landlord the notice-period clause quoted in the knowledge step."}]}
 - "What's the capital of Peru?" -> {"clarify": "", "steps": []}
 
 Available specialists (use only these names):
