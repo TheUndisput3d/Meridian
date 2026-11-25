@@ -42,6 +42,13 @@ servers:
     url: ${MCP_HUB_URL:-http://mcp-hub:8100}/mcp/tasks
     service_auth: true
     requires: [google]
+  # Backed by the self-hosted SearXNG; used by the Research agent in modes without provider search.
+  search:
+    title: Web search
+    transport: http
+    url: ${MCP_HUB_URL:-http://mcp-hub:8100}/mcp/search
+    service_auth: true
+    untrusted_content: true
 
   # Official reference servers (modelcontextprotocol/servers), run as local stdio subprocesses.
   # They inherit only a minimal environment (PATH, HOME, ...), never model keys or tokens.
