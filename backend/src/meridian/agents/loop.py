@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass
 
@@ -24,6 +25,17 @@ def _preview(arguments: dict) -> str:
     return text if len(text) <= 160 else text[:157] + "..."
 
 
+# A goal that starts by writing or sending email.
+MAIL_GOAL = re.compile(
+    r"^\s*(email|e-mail|send|reply|draft|forward|compose|write (an |a )?(email|reply))\b", re.I
+)
+FOLLOW_THROUGH = (
+    "The goal is to write an email, and no email has been prepared yet. Call the send or reply tool "
+    "now with the recipients, a subject and the complete body. It only prepares a card: the owner "
+    "approves it before anything is sent."
+)
+
+
 async def run_specialist(
     ctx: RunContext, spec: AgentSpec, goal: str, *, call_id: str, background: str = ""
 ) -> SpecialistReport:
@@ -42,6 +54,9 @@ async def run_specialist(
     text = ""
     ok = True
     nudged = False
+    # Small models often look up the recipient and then stop with "ready to send". Ask once more.
+    must_draft = spec.name == "mail" and bool(MAIL_GOAL.match(goal))
+    proposals_before = len(ctx.proposals)
     while True:
         steps += 1
         response = await ctx.call_model(
@@ -71,6 +86,10 @@ async def run_specialist(
             )
             continue
         if not response.tool_calls:
+            if must_draft and len(ctx.proposals) == proposals_before and steps < ctx.limits.specialist_steps:
+                must_draft = False
+                messages.append(Message.user(FOLLOW_THROUGH))
+                continue
             break
         if steps >= ctx.limits.specialist_steps:
             # Out of steps: don't throw away what was found. Answer the pending calls as skipped and

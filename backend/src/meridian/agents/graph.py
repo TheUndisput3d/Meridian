@@ -26,7 +26,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import Send
 
 from meridian.agents.context import RunContext
-from meridian.agents.loop import run_specialist
+from meridian.agents.loop import MAIL_GOAL, run_specialist
 from meridian.agents.specs import SPECIALISTS, AgentSpec, prompt
 from meridian.llm.types import ChatRequest, LLMError, Message, ToolCall, ToolResult, ToolSpec
 
@@ -115,18 +115,38 @@ def actions_note(ctx: RunContext) -> str:
 
 
 APPROVAL_WORDS = re.compile(r"approv|confirm|review|card", re.IGNORECASE)
+# An answer that says something was prepared or done (checked only when nothing was).
+DONE_CLAIM = re.compile(
+    r"\bcards?\b|ready to (send|review|approve)|\b(i('ve| have)?|has been|have been|was|were) "
+    r"(sent|drafted|prepared|booked|scheduled|emailed)\b",
+    re.IGNORECASE,
+)
+NEGATION = re.compile(r"\b(no|not|nothing|never|nor)\b|n't\b", re.IGNORECASE)
+
+
+def claims_done(answer: str) -> bool:
+    """True if some sentence says something was prepared, sent or booked (and doesn't negate it)."""
+    sentences = re.split(r"(?<=[.!?])\s+|\n+", answer)
+    return any(DONE_CLAIM.search(s) and not NEGATION.search(s) for s in sentences)
 
 
 async def with_approval_reminder(ctx: RunContext, answer: str) -> str:
     """Small models sometimes write "I've sent it" despite the facts line. If something is waiting
     for approval and the answer never says so, add one plain sentence (streamed like the rest)."""
-    if not ctx.proposals or APPROVAL_WORDS.search(answer):
+    if not ctx.proposals:
+        if not claims_done(answer):
+            return answer
+        line = (
+            "\n\nTo be clear: no email or invitation was prepared this time, so there is nothing to approve."
+        )
+    elif APPROVAL_WORDS.search(answer):
         return answer
-    count = len(ctx.proposals)
-    line = (
-        f"\n\nNothing has been sent yet: {'it needs' if count == 1 else 'they need'} your approval "
-        f"in the card{'s' if count > 1 else ''} below."
-    )
+    else:
+        count = len(ctx.proposals)
+        line = (
+            f"\n\nNothing has been sent yet: {'it needs' if count == 1 else 'they need'} your approval "
+            f"in the card{'s' if count > 1 else ''} below."
+        )
     await ctx.recorder.text(line)
     await ctx.recorder.flush()
     return answer + line
@@ -293,10 +313,45 @@ async def plan_node(state: State, runtime: Runtime[RunContext]) -> dict[str, Any
         return {"pending": []}
     names = {s.name for s in specialists}
     steps = [s for s in plan.get("steps", []) if s.get("agent") in names][: ctx.limits.delegations_per_turn]
+    steps = [_route_mail_steps(s, names) for s in steps]
+    steps = _ensure_requested_email(steps, names, ctx.request, ctx.limits.delegations_per_turn)
     if plan.get("clarify") and not steps:
         return {"pending": [], "clarify": plan["clarify"]}
     pending = [Delegation(call_id=f"step_{i}", agent=s["agent"], goal=s["goal"]) for i, s in enumerate(steps)]
     return {"pending": pending}
+
+
+# A goal that starts by writing or sending email is mail work, whichever agent the planner picked
+# (small models sometimes give it to the memory or research agent, which cannot send anything).
+
+
+def _route_mail_steps(step: dict[str, Any], names: set[str]) -> dict[str, Any]:
+    if step["agent"] != "mail" and "mail" in names and MAIL_GOAL.match(step.get("goal", "")):
+        return {**step, "agent": "mail"}
+    return step
+
+
+EMAIL_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+ASKS_TO_EMAIL = re.compile(r"\b(e-?mail|send|reply|forward)\b", re.I)
+
+
+def _ensure_requested_email(
+    steps: list[dict[str, Any]], names: set[str], request: str, limit: int
+) -> list[dict[str, Any]]:
+    """If the owner asked to email a written-out address and the plan has no mail step, add one.
+
+    Small planners sometimes drop the last part of a request; the owner then gets an answer and no
+    draft. The added step only prepares a proposal: nothing is sent without the owner's approval.
+    """
+    addresses = list(dict.fromkeys(m.group(0) for m in EMAIL_ADDRESS.finditer(request)))
+    if not steps or not addresses or "mail" not in names or not ASKS_TO_EMAIL.search(request):
+        return steps
+    if any(s["agent"] == "mail" for s in steps):
+        return steps
+    goal = (
+        f"Email {', '.join(addresses)} as the owner asked, using the results of the steps before: {request}"
+    )
+    return [*steps[: limit - 1], {"agent": "mail", "goal": goal}]
 
 
 async def compose_node(state: State, runtime: Runtime[RunContext]) -> dict[str, Any]:
@@ -373,6 +428,7 @@ def opening_messages(ctx: RunContext, history: list[tuple[str, str]], user_text:
         Message(role="user" if role == "user" else "assistant", text=text) for role, text in history if text
     ]
     messages.append(Message.user(f"{time_note(ctx)}\n\n{user_text}"))
+    ctx.request = user_text
     return messages
 
 

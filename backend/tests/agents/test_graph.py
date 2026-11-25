@@ -306,7 +306,10 @@ async def test_scaffolded_steps_run_in_order_and_see_earlier_reports() -> None:
         assert "Tue 09:00, Wed 09:00" in task  # the calendar step's report
         return Step(text="Proposed the email.")
 
-    fake = ScriptedLLM([plan, Step(text="Free: Tue 09:00, Wed 09:00"), mail_step, Step(text="Done.")])
+    # (the mail step proposes nothing here, so it gets the one follow-through nudge)
+    fake = ScriptedLLM(
+        [plan, Step(text="Free: Tue 09:00, Wed 09:00"), mail_step, Step(text="Drafted."), Step(text="Done.")]
+    )
     ctx, rec = make_ctx(fake, "open-local", "ollama", toolbox())
     assert await run(ctx, "open-local", "find a time with Priya and email her") == "Done."
     started = [d["goal"] for k, d in rec.events if k == "agent.started"]
@@ -342,6 +345,58 @@ async def test_the_final_answer_is_told_what_was_actually_prepared() -> None:
     answer = await run(ctx, "open-local", "email Dana")
     assert answer.endswith("Nothing has been sent yet: it needs your approval in the card below.")
     assert rec.answer == answer
+
+    # Nothing prepared, but the reply says there is a card: corrected the same way.
+    fake = ScriptedLLM([plan, Step(text="Standup"), Step(text="It is ready to review in the card below.")])
+    ctx, rec = make_ctx(fake, "open-local", "ollama", toolbox())
+    answer = await run(ctx, "open-local", "email Dana")
+    assert answer.endswith("no email or invitation was prepared this time, so there is nothing to approve.")
+    assert rec.answer == answer
+
+
+@pytest.mark.parametrize(
+    ("answer", "claims"),
+    [
+        ("I've sent the email to Dana.", True),
+        ("Your invitation has been booked.", True),
+        ("The draft is ready to review in the card below.", True),
+        ("Nothing was sent.", False),
+        ("I haven't sent anything yet.", False),
+        ("Dana sent you two emails about the contract.", False),
+        ("You have Standup at 9.", False),
+    ],
+)
+def test_claims_done(answer, claims) -> None:
+    from meridian.agents.graph import claims_done
+
+    assert claims_done(answer) is claims
+
+
+async def test_the_mail_agent_is_asked_once_to_draft_the_email_it_was_given() -> None:
+    from meridian.agents.loop import FOLLOW_THROUGH
+
+    seen: list[str] = []
+
+    def draft(req: ChatRequest) -> Step:
+        seen.append(req.messages[-1].text)
+        return Step(text="Drafted it.")
+
+    fake = ScriptedLLM(
+        [
+            Step(
+                json={
+                    "clarify": "",
+                    "steps": [{"agent": "mail", "goal": "Email sam@northwind.example the list"}],
+                }
+            ),
+            Step(text="Recipient is Sam Patel. Ready to send."),
+            draft,
+            Step(text="Done."),
+        ]
+    )
+    ctx, _ = make_ctx(fake, "open-local", "ollama", toolbox())
+    await run(ctx, "open-local", "Email the list to sam@northwind.example")
+    assert seen == [FOLLOW_THROUGH]
 
 
 async def test_scaffolded_repairs_invalid_plan_json_once() -> None:
@@ -430,3 +485,56 @@ def test_build_timeline_folds_agent_events_per_delegation() -> None:
             "steps": None,
         },
     ]
+
+
+@pytest.mark.parametrize(
+    ("agent", "goal", "routed"),
+    [
+        ("memory", "Compose a concise email to sam@northwind.example listing the spaces", "mail"),
+        ("research", "Email sam@northwind.example the list", "mail"),
+        ("memory", "Send Tom the clause", "mail"),
+        ("memory", "Retrieve the email address for Sam", "memory"),  # a lookup, not an email
+        ("memory", "Save the alias 'my landlord' with email tom@lettings.example", "memory"),
+        ("calendar", "Find free slots", "calendar"),
+    ],
+)
+def test_email_writing_steps_go_to_the_mail_agent(agent, goal, routed) -> None:
+    from meridian.agents.graph import _route_mail_steps
+
+    names = {"mail", "memory", "research", "calendar"}
+    assert _route_mail_steps({"agent": agent, "goal": goal}, names)["agent"] == routed
+    assert _route_mail_steps({"agent": agent, "goal": goal}, names - {"mail"})["agent"] == agent
+
+
+def test_a_requested_email_is_never_dropped_from_the_plan() -> None:
+    from meridian.agents.graph import _ensure_requested_email
+
+    names = {"mail", "memory", "research"}
+    request = "Find three co-working spaces in Bristol and email the list to sam@northwind.example."
+    research = {"agent": "research", "goal": "Find three co-working spaces"}
+    extra = [research, {"agent": "memory", "goal": "Save the list"}, {"agent": "research", "goal": "Verify"}]
+    steps = _ensure_requested_email(extra, names, request, 3)
+    assert [s["agent"] for s in steps] == ["research", "memory", "mail"]
+    assert steps[-1]["goal"].startswith("Email sam@northwind.example as the owner asked")
+    # Left alone: already has a mail step, no address, not asked to email, or nothing planned.
+    with_mail = [research, {"agent": "mail", "goal": "Email Sam"}]
+    assert _ensure_requested_email(with_mail, names, request, 3) == with_mail
+    assert _ensure_requested_email([research], names, "email the list to Sam", 3) == [research]
+    assert _ensure_requested_email([research], names, "is sam@northwind.example a client?", 3) == [research]
+    assert _ensure_requested_email([], names, request, 3) == []
+
+
+async def test_the_scaffolded_plan_gets_the_requested_email_step() -> None:
+    fake = ScriptedLLM(
+        [
+            Step(json={"clarify": "", "steps": [{"agent": "calendar", "goal": "events today"}]}),
+            Step(text="Standup 09:00"),
+            Step(text="Emailed the agenda."),
+            Step(text="Drafted."),  # reply to the follow-through nudge
+            Step(text="Done."),
+        ]
+    )
+    ctx, rec = make_ctx(fake, "open-local", "ollama", toolbox())
+    await run(ctx, "open-local", "Email today's events to sam@northwind.example")
+    started = [d["agent"] for t, d in rec.events if t == "agent.started"]
+    assert started == ["calendar", "mail"]
