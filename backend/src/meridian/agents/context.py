@@ -32,6 +32,9 @@ class RunContext:
     timezone: str = "UTC"
     # What Meridian remembers about the owner (profile, people, facts), for the agents' prompts.
     owner_note: str = ""
+    # Titles of the proposals made this run (filled in as they are created), so the final answer can
+    # be told plainly what is waiting for approval, and that nothing else was sent or booked.
+    proposals: list[str] = field(default_factory=list)
     # Per-agent model usage, for the message footer: agent -> {"model", "calls"}.
     agents_used: dict[str, dict[str, Any]] = field(default_factory=dict)
     check_cancelled: Callable[[], Awaitable[None]] | None = None

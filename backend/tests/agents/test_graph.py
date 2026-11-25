@@ -306,6 +306,29 @@ async def test_scaffolded_steps_run_in_order_and_see_earlier_reports() -> None:
     assert started == ["find free slots with Priya", "email Priya the slots"]  # the timeline stays clean
 
 
+async def test_the_final_answer_is_told_what_was_actually_prepared() -> None:
+    plan = Step(json={"clarify": "", "steps": [{"agent": "calendar", "goal": "events today"}]})
+
+    def compose(req: ChatRequest) -> Step:
+        assert "no email, invitation or calendar change was prepared" in req.messages[-1].text
+        return Step(text="Nothing was sent.")
+
+    fake = ScriptedLLM([plan, Step(text="Standup 09:00"), compose])
+    ctx, _ = make_ctx(fake, "open-local", "ollama", toolbox())
+    assert await run(ctx, "open-local", "email Dana") == "Nothing was sent."
+
+    def compose_with_card(req: ChatRequest) -> Step:
+        assert "waiting for the owner's approval in the card below, not done yet: Email to dana" in (
+            req.messages[-1].text
+        )
+        return Step(text="Ready for you to approve.")
+
+    fake = ScriptedLLM([plan, Step(text="Drafted"), compose_with_card])
+    ctx, _ = make_ctx(fake, "open-local", "ollama", toolbox())
+    ctx.proposals.append("Email to dana@acme.example: Running late")
+    assert await run(ctx, "open-local", "email Dana") == "Ready for you to approve."
+
+
 async def test_scaffolded_repairs_invalid_plan_json_once() -> None:
     fake = ScriptedLLM([Step(text="not json"), Step(json={"clarify": "", "steps": []}), Step(text="ok")])
     ctx, _ = make_ctx(fake, "open-local", "ollama", toolbox())

@@ -80,10 +80,19 @@ class AgentRunner:
             mode_id, conversation_id, user_message_id = run.mode_id, run.conversation_id, run.user_message_id
 
         recorder = RunRecorder(self.db, run_id)
+        proposals: list[str] = []
+
+        async def emit(type_: str, data: dict[str, Any] | None = None) -> None:
+            if type_ == "proposal.created" and data:
+                proposals.append(str(data.get("title", "")))
+            await recorder.emit(type_, data)
+
         try:
-            scope = RunScope(run_id=run_id, conversation_id=conversation_id, emit=recorder.emit)
+            scope = RunScope(run_id=run_id, conversation_id=conversation_id, emit=emit)
             async with self.toolbox(scope) as tools:
-                await self._execute(job, run_id, mode_id, conversation_id, user_message_id, recorder, tools)
+                await self._execute(
+                    job, run_id, mode_id, conversation_id, user_message_id, recorder, tools, proposals
+                )
         except Exception as error:
             # Unexpected failure: retry the job if attempts remain, otherwise fail the run visibly.
             if job.attempts >= job.max_attempts:
@@ -103,6 +112,7 @@ class AgentRunner:
         user_message_id: uuid.UUID,
         recorder: RunRecorder,
         tools: ToolBox,
+        proposals: list[str],
     ) -> None:
         mode = self.catalog.mode(mode_id)
         history, user_text = await self._history(conversation_id, user_message_id)
@@ -135,6 +145,7 @@ class AgentRunner:
             now=datetime.now(UTC).replace(microsecond=0),
             timezone=profile.timezone or self.settings.owner_timezone,
             owner_note=owner_note,
+            proposals=proposals,
             check_cancelled=check_cancelled,
         )
         await recorder.emit("run.started", _mode_info(mode))

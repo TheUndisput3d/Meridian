@@ -74,3 +74,8 @@ ignore = ["S101", "RUF012", "B008"]
 python_version = "3.12"
 ignore_missing_imports = true
 check_untyped_defs = true
+
+# Large untyped ML/parsing libraries: don't analyse their sources (slow and memory-hungry).
+[[tool.mypy.overrides]]
+module = ["fastembed.*", "onnxruntime.*", "numpy.*", "tokenizers.*", "pypdfium2.*", "docx.*", "huggingface_hub.*"]
+follow_imports = "skip"

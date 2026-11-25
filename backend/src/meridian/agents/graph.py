@@ -99,6 +99,20 @@ def time_note(ctx: RunContext) -> str:
     return note
 
 
+def actions_note(ctx: RunContext) -> str:
+    """What was actually prepared this turn, from code, so the answer can't claim more than happened."""
+    if not ctx.proposals:
+        return (
+            "[Facts for your reply: no email, invitation or calendar change was prepared or sent this "
+            "turn. Do not say anything was sent, booked or drafted.]"
+        )
+    titles = "; ".join(ctx.proposals)
+    return (
+        f"[Facts for your reply: waiting for the owner's approval in the card below, not done yet: {titles}. "
+        "Nothing else was prepared or sent.]"
+    )
+
+
 # --------------------------------------------------------------------------- shared specialist node
 
 
@@ -179,6 +193,11 @@ async def collect_node(state: State, runtime: Runtime[RunContext]) -> dict[str, 
         report = by_id.get(delegation["call_id"])
         content = report_block(report) if report else "No report was returned."
         results.append(ToolResult(delegation["call_id"], content, is_error=not (report and report["ok"])))
+    if results:
+        last = results[-1]
+        results[-1] = ToolResult(
+            last.call_id, f"{last.content}\n\n{actions_note(runtime.context)}", last.is_error
+        )
     return {"messages": [Message(role="user", tool_results=results)], "reports": None, "pending": []}
 
 
@@ -270,7 +289,11 @@ async def compose_node(state: State, runtime: Runtime[RunContext]) -> dict[str, 
     messages = list(state["messages"])
     if reports:
         blocks = "\n\n".join(report_block(r) for r in reports)
-        messages.append(Message.user(f"Specialist reports:\n\n{blocks}\n\nNow write the reply to the owner."))
+        messages.append(
+            Message.user(
+                f"Specialist reports:\n\n{blocks}\n\n{actions_note(ctx)}\n\nNow write the reply to the owner."
+            )
+        )
     response = await ctx.call_model(
         "orchestrator",
         "orchestrator",
