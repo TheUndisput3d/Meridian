@@ -9,6 +9,11 @@ COPY backend/pyproject.toml backend/uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 COPY backend/src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
+# The embedding and reranking models (~210 MB, ONNX) ship in the image: nothing downloads at runtime.
+RUN .venv/bin/python -c "from fastembed import TextEmbedding; \
+from fastembed.rerank.cross_encoder import TextCrossEncoder; \
+TextEmbedding('BAAI/bge-small-en-v1.5', cache_dir='/app/models'); \
+TextCrossEncoder('Xenova/ms-marco-MiniLM-L-6-v2', cache_dir='/app/models')"
 
 FROM python:3.12-slim-bookworm AS runtime
 RUN groupadd --system --gid 10001 meridian && useradd --system --uid 10001 --gid meridian --home /app meridian
@@ -18,7 +23,9 @@ COPY --chown=meridian:meridian backend/src ./src
 COPY --chown=meridian:meridian backend/alembic.ini ./
 COPY --chown=meridian:meridian backend/migrations ./migrations
 COPY --chown=meridian:meridian config ./config
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LOG_JSON=true MERIDIAN_CONFIG_DIR=/app/config
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LOG_JSON=true MERIDIAN_CONFIG_DIR=/app/config \
+    MODEL_CACHE_DIR=/app/models HF_HUB_OFFLINE=1
+COPY --from=build --chown=meridian:meridian /app/models ./models
 USER meridian
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=5 \
