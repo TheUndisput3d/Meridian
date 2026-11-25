@@ -1,5 +1,10 @@
 # GPU overlay for the local-llm profile (needs nvidia-container-toolkit on the host):
-#   docker compose -f compose.yaml -f compose.gpu.yaml --profile local-llm up -d
+#   docker compose -f compose.yaml -f compose.gpu.yaml --profile local-llm up -d   (make up MODE=open-local GPU=1)
+#
+# Ollama puts as many of a model's layers on the GPU as fit and runs the rest on the CPU. A second,
+# CPU-only Ollama shares the downloaded models and is the failover: if a call to the GPU one fails
+# before answering (out of GPU memory, driver error), Meridian retries it there on Qwen3 1.7B.
+# It holds no model in memory until it is needed, and unloads it after 5 idle minutes.
 services:
   ollama:
     deploy:
@@ -9,3 +14,27 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+
+  ollama-cpu:
+    image: ollama/ollama:latest
+    profiles: [local-llm]
+    volumes:
+      - ollama:/root/.ollama
+    environment:
+      OLLAMA_KEEP_ALIVE: 5m
+      OLLAMA_NUM_PARALLEL: "1"
+      CUDA_VISIBLE_DEVICES: ""
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 2g
+    restart: unless-stopped
+
+  api:
+    environment:
+      OLLAMA_CPU_BASE_URL: http://ollama-cpu:11434/v1
+  worker:
+    environment:
+      OLLAMA_CPU_BASE_URL: http://ollama-cpu:11434/v1

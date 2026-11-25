@@ -54,6 +54,11 @@ services:
         condition: service_completed_successfully
       mcp-hub:
         condition: service_healthy
+      # With the local-llm profile, start once the model is pulled (also lets `up --wait` succeed
+      # with the one-shot pull container). Ignored when the profile is off.
+      ollama-pull:
+        condition: service_completed_successfully
+        required: false
     healthcheck:
       disable: true
     stop_grace_period: 30s
@@ -105,7 +110,7 @@ services:
     profiles: [local-llm]
     environment:
       OLLAMA_HOST: ollama:11434
-    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-qwen3:4b-instruct-2507}"]
+    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-qwen3:4b-instruct}"]
     depends_on:
       ollama:
         condition: service_healthy
