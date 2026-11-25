@@ -22,7 +22,7 @@ def chunk(delta: dict, finish: str | None = None, usage: dict | None = None) -> 
         "id": "chatcmpl-1",
         "object": "chat.completion.chunk",
         "created": 1765000000,
-        "model": "qwen3:4b-instruct-2507",
+        "model": "qwen3:4b-instruct",
         "choices": [{"index": 0, "delta": delta, "finish_reason": finish}] if delta is not None else [],
     }
     if usage:
@@ -106,7 +106,7 @@ class FakeHost:
 
 def request(**overrides) -> ChatRequest:
     base = {
-        "model": "qwen3:4b-instruct-2507",
+        "model": "qwen3:4b-instruct",
         "system": "sys",
         "messages": [Message.user("What's on tomorrow?")],
         "tools": [TOOL],

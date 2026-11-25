@@ -121,3 +121,76 @@ async def test_model_extra_body_is_attached_to_requests() -> None:
     await gateway.complete("orchestrator", req())
     assert fake.requests[0].extra_body == {"reasoning_effort": "none"}
     assert fake.requests[0].system == "s"
+
+
+class FailingHost:
+    kind = "fake"
+
+    def __init__(self, error: LLMError, after_text: bool = False) -> None:
+        self.error = error
+        self.after_text = after_text
+        self.calls = 0
+
+    async def stream(self, request):
+        self.calls += 1
+        if self.after_text:
+            yield TextDelta("partial ")
+        raise self.error
+
+
+def failover_gateway(gpu, cpu, env=None):
+    env = {"OLLAMA_CPU_BASE_URL": "http://ollama-cpu:11434/v1"} if env is None else env
+    catalog = load_catalog(default_config_dir(), env)
+    meter = ListMeter()
+    gateway = Gateway(
+        catalog,
+        catalog.mode("open-local"),
+        env=env,
+        allow_paid=False,
+        adapters={"ollama": gpu, "ollama-cpu": cpu},
+        meter=meter,
+    )
+    return gateway, meter.records
+
+
+async def test_a_failing_gpu_host_fails_over_to_the_cpu_model() -> None:
+    gpu = FailingHost(LLMError("Model host error 500: CUDA error: out of memory", retryable=True))
+    cpu = ScriptedLLM([Step(text="from the CPU")])
+    gateway, records = failover_gateway(gpu, cpu)
+    response = await gateway.complete("specialist", req())
+    assert response.text == "from the CPU"
+    assert cpu.requests[0].model == "qwen3:1.7b"  # the CPU host's name for it
+    assert cpu.requests[0].extra_body == {"reasoning_effort": "none"}
+    assert response.served_by == "qwen3:1.7b-cpu"
+    assert gateway.label_for("specialist", response) == "Qwen3 1.7B (CPU)"
+    assert [(r.model, r.provider, r.ok) for r in records] == [
+        ("qwen3:4b-instruct", "ollama", False),
+        ("qwen3:1.7b-cpu", "ollama-cpu", True),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("error", "after_text", "env"),
+    [
+        (LLMError("bad request", retryable=False), False, None),  # not a host failure
+        (LLMError("connection reset", retryable=True), True, None),  # text already streamed
+        (LLMError("down", retryable=True), False, {}),  # no CPU host configured
+    ],
+)
+async def test_no_failover_when_it_would_be_wrong(error, after_text, env) -> None:
+    cpu = ScriptedLLM([Step(text="from the CPU")])
+    gateway, _ = failover_gateway(FailingHost(error, after_text), cpu, env)
+    with pytest.raises(LLMError):
+        await gateway.complete("specialist", req())
+    assert cpu.requests == []
+
+
+def test_unknown_fallbacks_are_rejected(tmp_path) -> None:
+    import shutil
+
+    for name in ("models.yaml", "modes.yaml"):
+        shutil.copy(default_config_dir() / name, tmp_path / name)
+    models = tmp_path / "models.yaml"
+    models.write_text(models.read_text().replace("fallback: qwen3:1.7b-cpu", "fallback: nope", 1))
+    with pytest.raises(ValueError, match="falls back to unknown model nope"):
+        load_catalog(tmp_path, {})

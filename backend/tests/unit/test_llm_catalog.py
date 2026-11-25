@@ -78,7 +78,7 @@ def test_cached_input_without_a_listed_price_is_billed_at_full_input_price() -> 
 
 
 def test_local_models_are_free() -> None:
-    qwen = catalog().models["qwen3:4b-instruct-2507"]
+    qwen = catalog().models["qwen3:4b-instruct"]
     assert qwen.price.cost(Usage(input_tokens=10**7, output_tokens=10**7)) == 0
 
 

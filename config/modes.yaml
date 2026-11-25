@@ -49,6 +49,6 @@ modes:
     label: Open (local)
     group: Open source
     description: Free and fully private on your GPU. Lower accuracy; code drives the workflow.
-    roles: {orchestrator: qwen3:4b-instruct-2507, specialist: qwen3:4b-instruct-2507, reviewer: qwen3:4b-instruct-2507}
+    roles: {orchestrator: qwen3:4b-instruct, specialist: qwen3:4b-instruct, reviewer: qwen3:4b-instruct}
     # OLLAMA_MODEL overrides every role (e.g. qwen3:1.7b on CPU-only machines).
     role_override_env: OLLAMA_MODEL

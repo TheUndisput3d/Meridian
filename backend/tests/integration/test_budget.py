@@ -16,7 +16,7 @@ pytestmark = pytest.mark.integration
 
 CATALOG = load_catalog(default_config_dir(), {"ANTHROPIC_API_KEY": "k"})
 SONNET = CATALOG.models["claude-sonnet-5-5"]
-QWEN = CATALOG.models["qwen3:4b-instruct-2507"]
+QWEN = CATALOG.models["qwen3:4b-instruct"]
 # Worst case for this request on Sonnet: tiny input + 1000 output tokens at $10/MTok ~= $0.01
 REQUEST = ChatRequest(model="", system="s", messages=[Message.user("hello")], max_tokens=1000)
 BIG = Caps(per_run=Decimal(100), daily=Decimal(100), monthly=Decimal(100))

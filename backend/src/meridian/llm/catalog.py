@@ -83,6 +83,16 @@ class ModelSpec:
     capabilities: Capabilities
     refusal_fallbacks: str | None = None
     extra_body: dict[str, Any] | None = None
+    # The name the provider knows the model by, when it differs from the catalogue id
+    # (e.g. "qwen3:1.7b-cpu" is qwen3:1.7b served by the CPU-only Ollama).
+    api_model: str = ""
+    # Catalogue id of a model to retry on when this one's host fails before answering
+    # (GPU out of memory, driver error, host down). Used only if that model's provider is configured.
+    fallback: str | None = None
+
+    @property
+    def request_model(self) -> str:
+        return self.api_model or self.id
 
 
 @dataclass(frozen=True)
@@ -191,7 +201,12 @@ def load_catalog(config_dir: Path, env: Mapping[str, str] | None = None) -> Cata
             capabilities=Capabilities(**raw["capabilities"]),
             refusal_fallbacks=raw.get("refusal_fallbacks"),
             extra_body=raw.get("extra_body"),
+            api_model=raw.get("model", ""),
+            fallback=raw.get("fallback"),
         )
+    for spec in models.values():
+        if spec.fallback and spec.fallback not in models:
+            raise ValueError(f"Model {spec.id} falls back to unknown model {spec.fallback}")
 
     modes: dict[str, Mode] = {}
     for mode_id, raw in (modes_raw.get("modes") or {}).items():

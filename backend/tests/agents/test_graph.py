@@ -255,7 +255,7 @@ async def test_scaffolded_without_integrations_skips_planning() -> None:
     ctx, _ = make_ctx(fake, "open-local", "ollama")
     assert await run(ctx, "open-local", "hello") == "Hi there."
     assert len(fake.requests) == 1
-    assert fake.requests[0].model == "qwen3:4b-instruct-2507"
+    assert fake.requests[0].model == "qwen3:4b-instruct"
 
 
 async def test_scaffolded_plans_delegates_and_composes() -> None:

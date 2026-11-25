@@ -55,9 +55,8 @@ class RunContext:
         if stream_to:
             await self.recorder.flush()
         assert response is not None
-        used = self.agents_used.setdefault(
-            agent, {"model": self.gateway.model_for(role).label, "calls": 0, "ms": 0}
-        )
+        used = self.agents_used.setdefault(agent, {"model": "", "calls": 0, "ms": 0})
+        used["model"] = self.gateway.label_for(role, response)
         used["calls"] += 1
         used["ms"] += int((time.perf_counter() - started) * 1000)
         return response
