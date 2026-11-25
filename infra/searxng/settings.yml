@@ -1,0 +1,22 @@
+# SearXNG for Meridian's web search MCP server. Only the mcp-hub talks to it, on the private
+# compose network; it is never published to the host.
+use_default_settings: true
+
+general:
+  instance_name: meridian-search
+  enable_metrics: false
+
+server:
+  # Overridden by SEARXNG_SECRET from the environment.
+  secret_key: "set-by-environment"
+  limiter: false  # one trusted client on a private network
+  image_proxy: false
+  public_instance: false
+
+search:
+  safe_search: 1
+  formats: [html, json]
+
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 8.0
