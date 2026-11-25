@@ -115,7 +115,9 @@ const pageRoutes = [
   docsRoute,
   settingsRoute,
 ];
-const BUILT = new Set<string>(pageRoutes.map((r) => r.fullPath));
+// Read the path from the options: fullPath only exists once the route tree is built (reading it
+// earlier throws "Invariant failed" and the app renders nothing).
+const BUILT = new Set<string>(pageRoutes.map((r) => (r.options as { path: string }).path));
 
 const placeholderRoutes = NAV_SECTIONS.flatMap((s) => s.items)
   .filter((item) => item.to !== "/" && !BUILT.has(item.to))
