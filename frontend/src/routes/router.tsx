@@ -17,6 +17,7 @@ import { ApprovalsPage } from "@/features/actions/approvals-page";
 import { useMe } from "@/features/auth/api";
 import { LoginPage } from "@/features/auth/login-page";
 import { ConversationPage, NewChatPage } from "@/features/chat/chat-page";
+import { DocsPage } from "@/features/docs/docs-page";
 import { CalendarPage } from "@/features/google/calendar-page";
 import { InboxPage } from "@/features/google/inbox-page";
 import { TasksPage } from "@/features/google/tasks-page";
@@ -98,6 +99,12 @@ const memoryRoute = createRoute({
   component: MemoryPage,
 });
 
+const docsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/docs",
+  component: DocsPage,
+});
+
 const pageRoutes = [
   inboxRoute,
   calendarRoute,
@@ -105,6 +112,7 @@ const pageRoutes = [
   approvalsRoute,
   activityRoute,
   memoryRoute,
+  docsRoute,
   settingsRoute,
 ];
 const BUILT = new Set<string>(pageRoutes.map((r) => r.fullPath));
