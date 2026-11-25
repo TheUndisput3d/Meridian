@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import operator
+import re
 from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -113,6 +114,24 @@ def actions_note(ctx: RunContext) -> str:
     )
 
 
+APPROVAL_WORDS = re.compile(r"approv|confirm|review|card", re.IGNORECASE)
+
+
+async def with_approval_reminder(ctx: RunContext, answer: str) -> str:
+    """Small models sometimes write "I've sent it" despite the facts line. If something is waiting
+    for approval and the answer never says so, add one plain sentence (streamed like the rest)."""
+    if not ctx.proposals or APPROVAL_WORDS.search(answer):
+        return answer
+    count = len(ctx.proposals)
+    line = (
+        f"\n\nNothing has been sent yet: {'it needs' if count == 1 else 'they need'} your approval "
+        f"in the card{'s' if count > 1 else ''} below."
+    )
+    await ctx.recorder.text(line)
+    await ctx.recorder.flush()
+    return answer + line
+
+
 # --------------------------------------------------------------------------- shared specialist node
 
 
@@ -170,7 +189,8 @@ async def orchestrator_node(state: State, runtime: Runtime[RunContext]) -> dict[
         return {"messages": [response.message], "final": "I can't help with that request.", "turns": turns}
     calls = response.tool_calls[: ctx.limits.delegations_per_turn]
     if not calls:
-        return {"messages": [response.message], "final": response.text, "turns": turns, "pending": []}
+        final = await with_approval_reminder(ctx, response.text)
+        return {"messages": [response.message], "final": final, "turns": turns, "pending": []}
 
     if response.text.strip():
         # The streamed text was a preamble to delegating, not the answer.
@@ -305,7 +325,7 @@ async def compose_node(state: State, runtime: Runtime[RunContext]) -> dict[str, 
         ),
         stream_to="answer",
     )
-    return {"final": response.text}
+    return {"final": await with_approval_reminder(ctx, response.text)}
 
 
 async def steps_node(state: State, runtime: Runtime[RunContext]) -> dict[str, Any]:

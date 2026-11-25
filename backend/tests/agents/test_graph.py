@@ -328,6 +328,14 @@ async def test_the_final_answer_is_told_what_was_actually_prepared() -> None:
     ctx.proposals.append("Email to dana@acme.example: Running late")
     assert await run(ctx, "open-local", "email Dana") == "Ready for you to approve."
 
+    # A reply that claims it was sent gets the plain reminder appended (and streamed).
+    fake = ScriptedLLM([plan, Step(text="Drafted"), Step(text="I have emailed Dana.")])
+    ctx, rec = make_ctx(fake, "open-local", "ollama", toolbox())
+    ctx.proposals.append("Email to dana@acme.example: Running late")
+    answer = await run(ctx, "open-local", "email Dana")
+    assert answer.endswith("Nothing has been sent yet: it needs your approval in the card below.")
+    assert rec.answer == answer
+
 
 async def test_scaffolded_repairs_invalid_plan_json_once() -> None:
     fake = ScriptedLLM([Step(text="not json"), Step(json={"clarify": "", "steps": []}), Step(text="ok")])
