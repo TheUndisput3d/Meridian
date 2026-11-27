@@ -91,19 +91,31 @@ function DocumentRow({
   );
 }
 
-function Highlighted({ text, query }: { text: string; query: string }) {
-  const words = query
-    .toLowerCase()
-    .split(/\W+/)
-    .filter((w) => w.length > 2);
+// Words too common to be worth highlighting (the search ignores them too).
+const STOPWORDS = new Set(
+  "a an and are as at be but by can do does for from had has have how i in is it its my of on or so than that the their them then there these they this to was we what when where which who why will with you your".split(
+    " ",
+  ),
+);
+
+/** Marks words that start with a query word ("end" marks "ending"), skipping stopwords. */
+export function Highlighted({ text, query }: { text: string; query: string }) {
+  const words = [
+    ...new Set(
+      query
+        .toLowerCase()
+        .split(/\W+/)
+        .filter((w) => w.length > 1 && !STOPWORDS.has(w)),
+    ),
+  ];
   if (words.length === 0) return <>{text}</>;
-  const parts = text.split(
-    new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi"),
-  );
+  const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  // One capture group: matches land at the odd indices of the split.
+  const parts = text.split(new RegExp(`\\b((?:${escaped.join("|")})\\w*)`, "gi"));
   return (
     <>
       {parts.map((part, i) =>
-        words.includes(part.toLowerCase()) ? (
+        i % 2 === 1 ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: parts of one static string
           <mark key={i} className="rounded-sm bg-primary-soft px-0.5 text-foreground">
             {part}

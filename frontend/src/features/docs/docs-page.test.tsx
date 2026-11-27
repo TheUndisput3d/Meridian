@@ -3,7 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DocumentDetail, DocumentInfo, SearchHit } from "./api";
-import { DocsPage } from "./docs-page";
+import { DocsPage, Highlighted } from "./docs-page";
 
 const lease: DocumentInfo = {
   id: "d1",
@@ -83,5 +83,19 @@ describe("DocsPage", () => {
     const post = fetchMock.mock.calls.find(([, i]) => i?.method === "POST");
     const body = post?.[1]?.body;
     expect(body instanceof FormData ? body.get("file") : null).toBeInstanceOf(File);
+  });
+});
+
+describe("Highlighted", () => {
+  it("marks whole words that start with a query word and skips stopwords", () => {
+    const { container } = render(
+      <Highlighted
+        text="Either party may end the tenancy, ending on the last day."
+        query="how to end the tenancy"
+      />,
+    );
+    const marks = [...container.querySelectorAll("mark")].map((m) => m.textContent);
+    expect(marks).toEqual(["end", "tenancy", "ending"]);
+    expect(container.textContent).toBe("Either party may end the tenancy, ending on the last day.");
   });
 });
