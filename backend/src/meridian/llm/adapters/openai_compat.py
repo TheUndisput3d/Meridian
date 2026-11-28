@@ -39,7 +39,9 @@ def to_api_messages(system: str, messages: list[Message]) -> list[dict[str, Any]
     out: list[dict[str, Any]] = [{"role": "system", "content": system}]
     for message in messages:
         if message.role == "assistant":
-            entry: dict[str, Any] = {"role": "assistant", "content": message.text or None}
+            # null content is only valid alongside tool calls (Ollama rejects it otherwise).
+            content = message.text or (None if message.tool_calls else "")
+            entry: dict[str, Any] = {"role": "assistant", "content": content}
             if message.tool_calls:
                 entry["tool_calls"] = [
                     {

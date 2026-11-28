@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass
 
@@ -24,6 +25,17 @@ def _preview(arguments: dict) -> str:
     return text if len(text) <= 160 else text[:157] + "..."
 
 
+# A goal that starts by writing or sending email.
+MAIL_GOAL = re.compile(
+    r"^\s*(email|e-mail|send|reply|draft|forward|compose|write (an |a )?(email|reply))\b", re.I
+)
+FOLLOW_THROUGH = (
+    "The goal is to write an email, and no email has been prepared yet. Call the send or reply tool "
+    "now with the recipients, a subject and the complete body. It only prepares a card: the owner "
+    "approves it before anything is sent."
+)
+
+
 async def run_specialist(
     ctx: RunContext, spec: AgentSpec, goal: str, *, call_id: str, background: str = ""
 ) -> SpecialistReport:
@@ -33,6 +45,8 @@ async def run_specialist(
     capabilities = ctx.gateway.model_for("specialist").capabilities
     system = prompt("specialist").format(title=spec.title, description=spec.description)
     task = f"Current time: {ctx.now.isoformat()} ({ctx.timezone}).\n\nGoal: {goal}"
+    if ctx.owner_note:
+        task += f"\n\nWhat you know about the owner:\n{ctx.owner_note}"
     if background:
         task += f"\n\nResults from earlier steps, to use for this goal:\n\n{background}"
     messages = [Message.user(task)]
@@ -40,6 +54,9 @@ async def run_specialist(
     text = ""
     ok = True
     nudged = False
+    # Small models often look up the recipient and then stop with "ready to send". Ask once more.
+    must_draft = spec.name == "mail" and bool(MAIL_GOAL.match(goal))
+    proposals_before = len(ctx.proposals)
     while True:
         steps += 1
         response = await ctx.call_model(
@@ -63,14 +80,44 @@ async def run_specialist(
             # Small local models sometimes return nothing (a tool call the server failed to parse).
             # One nudge recovers most of these; a second empty reply ends the step.
             nudged = True
+            messages.pop()  # the empty turn carries nothing, and some servers reject it
             messages.append(
                 Message.user("Your reply was empty. Call the tool the goal needs, or report in text.")
             )
             continue
         if not response.tool_calls:
+            if must_draft and len(ctx.proposals) == proposals_before and steps < ctx.limits.specialist_steps:
+                must_draft = False
+                messages.append(Message.user(FOLLOW_THROUGH))
+                continue
             break
         if steps >= ctx.limits.specialist_steps:
-            text, ok = f"Stopped after {steps} steps without finishing. Last notes: {text}".strip(), False
+            # Out of steps: don't throw away what was found. Answer the pending calls as skipped and
+            # ask once, with no tools, for a report of what is known and what is left undone.
+            skipped = [
+                ToolResult(c.id, "Not run: the step limit was reached.", True) for c in response.tool_calls
+            ]
+            messages.append(
+                Message(
+                    role="user",
+                    tool_results=skipped,
+                    text="You have no steps left. Report now, in text, what you found and what is not done.",
+                )
+            )
+            final = await ctx.call_model(
+                spec.name,
+                "specialist",
+                ChatRequest(
+                    model="", system=system, messages=messages, max_tokens=ctx.limits.specialist_max_tokens
+                ),
+            )
+            text = final.text.strip()
+            ok = bool(text)
+            text = (
+                f"(Stopped at the step limit) {text}"
+                if text
+                else f"Stopped after {steps} steps without finishing."
+            )
             break
         results = []
         for call in response.tool_calls:

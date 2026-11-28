@@ -30,6 +30,13 @@ class RunContext:
     limits: Limits
     now: datetime
     timezone: str = "UTC"
+    # What Meridian remembers about the owner (profile, people, facts), for the agents' prompts.
+    owner_note: str = ""
+    # The owner's message for this turn, as typed (without the time and owner notes).
+    request: str = ""
+    # Titles of the proposals made this run (filled in as they are created), so the final answer can
+    # be told plainly what is waiting for approval, and that nothing else was sent or booked.
+    proposals: list[str] = field(default_factory=list)
     # Per-agent model usage, for the message footer: agent -> {"model", "calls"}.
     agents_used: dict[str, dict[str, Any]] = field(default_factory=dict)
     check_cancelled: Callable[[], Awaitable[None]] | None = None
@@ -50,9 +57,8 @@ class RunContext:
         if stream_to:
             await self.recorder.flush()
         assert response is not None
-        used = self.agents_used.setdefault(
-            agent, {"model": self.gateway.model_for(role).label, "calls": 0, "ms": 0}
-        )
+        used = self.agents_used.setdefault(agent, {"model": "", "calls": 0, "ms": 0})
+        used["model"] = self.gateway.label_for(role, response)
         used["calls"] += 1
         used["ms"] += int((time.perf_counter() - started) * 1000)
         return response

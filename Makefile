@@ -3,10 +3,12 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 NODE := scripts/node.sh
 UV := cd backend && uv run
-# make up MODE=open-local  -> also starts Ollama and pulls the local model
-# make up MODE=open-local GPU=1 -> runs Ollama on the NVIDIA GPU
+# make up MODE=open-local        -> also starts Ollama and pulls the local model. Uses the NVIDIA GPU
+#                                   (with a CPU failover) when Docker can reach it, else the CPU.
+# make up MODE=open-local GPU=0  -> CPU only, even with a GPU
 ifeq ($(MODE),open-local)
 export COMPOSE_PROFILES := local-llm
+GPU ?= $(shell docker info 2>/dev/null | grep -q 'Runtimes:.*nvidia' && nvidia-smi -L >/dev/null 2>&1 && echo 1 || echo 0)
 endif
 ifeq ($(GPU),1)
 COMPOSE := docker compose -f compose.yaml -f compose.gpu.yaml
@@ -24,10 +26,12 @@ env: ## Create .env from .env.example with freshly generated secrets (never over
 	mcptoken=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))'); \
 	enckey=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))'); \
 	approvalkey=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))'); \
+	searxsecret=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))'); \
 	sed -e "s|^SECRET_KEY=.*|SECRET_KEY=$$secret|" -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$$pgpass|" \
 	    -e "s|^MCP_SERVICE_TOKEN=.*|MCP_SERVICE_TOKEN=$$mcptoken|" \
 	    -e "s|^TOKEN_ENCRYPTION_KEY=.*|TOKEN_ENCRYPTION_KEY=$$enckey|" \
-	    -e "s|^APPROVAL_SIGNING_KEY=.*|APPROVAL_SIGNING_KEY=$$approvalkey|" .env.example > .env; \
+	    -e "s|^APPROVAL_SIGNING_KEY=.*|APPROVAL_SIGNING_KEY=$$approvalkey|" \
+	    -e "s|^SEARXNG_SECRET=.*|SEARXNG_SECRET=$$searxsecret|" .env.example > .env; \
 	chmod 600 .env; echo "Wrote .env with generated secrets"
 
 up-demo: ## Start with the built-in demo Google account (no OAuth needed)
@@ -35,6 +39,7 @@ up-demo: ## Start with the built-in demo Google account (no OAuth needed)
 
 up: env ## Build and start the stack at http://localhost:8080
 	$(COMPOSE) up -d --build --wait
+	@if [ "$(MODE)" = "open-local" ]; then echo "Local models: $(if $(filter 1,$(GPU)),NVIDIA GPU with CPU failover,CPU only)"; fi
 	@echo "Meridian is running at http://localhost:$${MERIDIAN_PORT:-8080}"
 
 down: ## Stop the stack (data is kept)

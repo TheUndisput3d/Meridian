@@ -22,7 +22,7 @@ def chunk(delta: dict, finish: str | None = None, usage: dict | None = None) -> 
         "id": "chatcmpl-1",
         "object": "chat.completion.chunk",
         "created": 1765000000,
-        "model": "qwen3:4b-instruct-2507",
+        "model": "qwen3:4b-instruct",
         "choices": [{"index": 0, "delta": delta, "finish_reason": finish}] if delta is not None else [],
     }
     if usage:
@@ -106,7 +106,7 @@ class FakeHost:
 
 def request(**overrides) -> ChatRequest:
     base = {
-        "model": "qwen3:4b-instruct-2507",
+        "model": "qwen3:4b-instruct",
         "system": "sys",
         "messages": [Message.user("What's on tomorrow?")],
         "tools": [TOOL],
@@ -175,3 +175,10 @@ async def test_extra_body_fields_are_sent() -> None:
     host = FakeHost(THINKING_STREAM)
     await complete(host.adapter(), request(tools=[], extra_body={"reasoning_effort": "none"}))
     assert host.requests[0]["reasoning_effort"] == "none"
+
+
+def test_an_empty_assistant_turn_is_sent_with_empty_content() -> None:
+    from meridian.llm.adapters.openai_compat import to_api_messages
+
+    out = to_api_messages("s", [Message.user("hi"), Message(role="assistant", text="")])
+    assert out[-1] == {"role": "assistant", "content": ""}

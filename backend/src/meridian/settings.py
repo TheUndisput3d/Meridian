@@ -48,6 +48,13 @@ class Settings(BaseSettings):
     # It runs the agents in the default mode, so in a paid mode it costs a little every day.
     daily_brief_at: str = Field(default="", pattern=r"^$|^([01]\d|2[0-3]):[0-5]\d$")
 
+    # Documents: local embeddings (fastembed, ONNX on CPU) and a cross-encoder reranker. "hash" is an
+    # offline, lexical-only fallback (used by the tests); "none" turns reranking off.
+    knowledge_embedder: Literal["fastembed", "hash"] = "fastembed"
+    knowledge_reranker: Literal["fastembed", "none"] = "fastembed"
+    # Where fastembed keeps model files (the Docker image ships them in /app/models).
+    model_cache_dir: str = ""
+
     # Google: "real" uses the connected account; "demo" uses the built-in FakeGoogle persona.
     google_mode: Literal["demo", "real"] = "real"
 

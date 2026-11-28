@@ -21,7 +21,10 @@ from meridian.google.routes import internal as google_internal_router
 from meridian.google.routes import router as google_router
 from meridian.google.vault import GoogleVault
 from meridian.google.workspace import router as workspace_router
+from meridian.knowledge.embeddings import build_embedder, build_reranker
+from meridian.knowledge.routes import router as documents_router
 from meridian.mcp_host.hub_client import HubClient
+from meridian.memory.routes import router as memory_router
 from meridian.notifications.routes import router as notifications_router
 from meridian.settings import Settings, get_settings
 
@@ -57,6 +60,9 @@ def create_app(
             settings.mcp_service_token.get_secret_value() if settings.mcp_service_token else None,
             in_process=mcp_in_process,
         )
+        # Loaded on first search, not at startup, so the API stays small until documents are used.
+        app.state.embedder = build_embedder(settings.knowledge_embedder, settings.model_cache_dir)
+        app.state.reranker = build_reranker(settings.knowledge_reranker, settings.model_cache_dir)
         try:
             yield
         finally:
@@ -83,6 +89,8 @@ def create_app(
     app.include_router(workspace_router)
     app.include_router(actions_router)
     app.include_router(notifications_router)
+    app.include_router(memory_router)
+    app.include_router(documents_router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:

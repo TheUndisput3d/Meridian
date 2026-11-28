@@ -13,6 +13,9 @@
 #   parallel_tools: may return several tool calls in one turn
 #   web_search:   provider-side web search tool available
 # extra_body: extra request fields sent to OpenAI-compatible hosts for that model.
+# model:      the provider's name for it, when it differs from the catalogue id.
+# fallback:   catalogue id to retry on when this model's host fails before answering (GPU out of
+#             memory, driver error, host down). Skipped if the fallback's provider isn't configured.
 
 providers:
   anthropic:
@@ -27,6 +30,12 @@ providers:
     kind: openai_compat
     base_url_env: OLLAMA_BASE_URL
     default_base_url: http://localhost:11434/v1
+    paid: false
+  # A CPU-only Ollama that GPU setups run next to the GPU one, as a failover
+  # (compose.gpu.yaml sets OLLAMA_CPU_BASE_URL; without it, there is no failover).
+  ollama-cpu:
+    kind: openai_compat
+    base_url_env: OLLAMA_CPU_BASE_URL
     paid: false
   # Any OpenAI-compatible host (OpenRouter, Groq, Together, vLLM, Gemini's OpenAI endpoint...).
   # Uncomment, set the key in .env, and add models below with their real prices.
@@ -70,11 +79,14 @@ models:
     label: GPT-6 Luna
     price: {input: 0.10, output: 0.50}
     capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: true}
-  qwen3:4b-instruct-2507:
+  qwen3:4b-instruct:
     provider: ollama
     label: Qwen3 4B Instruct
     price: {input: 0, output: 0}
     capabilities: {tool_calling: weak, json_schema: true, parallel_tools: false, web_search: false}
+    # GTX 1650 (4 GB), measured: ~2.5 of 3.3 GiB on the GPU, the rest on the CPU (Ollama splits the
+    # layers itself); 28 tokens/s. A non-thinking model, so no reasoning_effort needed.
+    fallback: qwen3:1.7b-cpu
   qwen3:1.7b:
     provider: ollama
     label: Qwen3 1.7B
@@ -83,4 +95,13 @@ models:
     # A hybrid thinking model. Measured on CPU (Ollama 0.40): thinking on, ~200 tokens / 12 s for
     # a one-sentence answer; reasoning_effort "none", 18 tokens / 1.4 s. ("/no_think" in the
     # prompt and "think: false" had no effect on Ollama's OpenAI-compatible endpoint.)
+    extra_body: {reasoning_effort: none}
+    # Entirely on a 4 GB GPU: ~95 tokens/s (about 13 on CPU).
+    fallback: qwen3:1.7b-cpu
+  qwen3:1.7b-cpu:
+    provider: ollama-cpu
+    model: qwen3:1.7b
+    label: Qwen3 1.7B (CPU)
+    price: {input: 0, output: 0}
+    capabilities: {tool_calling: weak, json_schema: true, parallel_tools: false, web_search: false}
     extra_body: {reasoning_effort: none}

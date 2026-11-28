@@ -38,6 +38,7 @@ from meridian.mcp_servers.calendar import build_calendar_server
 from meridian.mcp_servers.common import GoogleSource
 from meridian.mcp_servers.contacts import build_contacts_server
 from meridian.mcp_servers.gmail import build_gmail_server
+from meridian.mcp_servers.search import SearchBackend, SearxngBackend, build_search_server
 from meridian.mcp_servers.tasks import build_tasks_server
 
 log = get_logger(__name__)
@@ -53,6 +54,8 @@ class HubSettings(BaseSettings):
     google_mode: Literal["demo", "real"] = "real"
     # Verifies the owner's approval of outward actions (shared with the API and worker only).
     approval_signing_key: SecretStr | None = None
+    # SearXNG for the search server (open modes' web search); empty leaves web search out.
+    searxng_url: str = ""
     # Where to ask for Google access tokens in real mode.
     api_url: str = "http://api:8000"
     # Host headers the hub answers to (DNS-rebinding protection).
@@ -109,14 +112,19 @@ def google_source(settings: HubSettings, http: httpx.AsyncClient | None = None) 
     return get_real
 
 
-def build_servers(google: GoogleSource, approvals: ApprovalVerifier | None = None) -> dict[str, MCPServer]:
+def build_servers(
+    google: GoogleSource, approvals: ApprovalVerifier | None = None, search: SearchBackend | None = None
+) -> dict[str, MCPServer]:
     approvals = approvals or ApprovalVerifier(None)
-    return {
+    servers = {
         "gmail": build_gmail_server(google, approvals),
         "calendar": build_calendar_server(google, approvals),
         "contacts": build_contacts_server(google),
         "tasks": build_tasks_server(google, approvals),
     }
+    if search is not None:
+        servers["search"] = build_search_server(search)
+    return servers
 
 
 class BearerAuth:
@@ -138,7 +146,8 @@ class BearerAuth:
 def create_hub(settings: HubSettings, servers: dict[str, MCPServer] | None = None) -> ASGIApp:
     if servers is None:
         key = settings.approval_signing_key.get_secret_value() if settings.approval_signing_key else None
-        servers = build_servers(google_source(settings), ApprovalVerifier(key))
+        search = SearxngBackend(settings.searxng_url) if settings.searxng_url else None
+        servers = build_servers(google_source(settings), ApprovalVerifier(key), search)
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True, allowed_hosts=settings.mcp_allowed_hosts, allowed_origins=[]
     )
