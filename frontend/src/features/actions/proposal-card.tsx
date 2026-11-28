@@ -4,6 +4,7 @@ import {
   CalendarX,
   CheckCircle2,
   CircleAlert,
+  ClipboardCheck,
   ExternalLink,
   Mail,
   MailCheck,
@@ -25,7 +26,38 @@ import { ApiError } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { useApprove, useEdit, useProposal, useReject, useRetry } from "./api";
 import { asList, formatRange, splitAddresses, wallClock } from "./format";
-import type { Proposal, ProposalStatus } from "./types";
+import type { Proposal, ProposalStatus, ReviewFlag } from "./types";
+
+/** What the reviewer noticed. Only information: approving stays the owner's call. */
+export function ReviewNotes({ flags, edited }: { flags: ReviewFlag[]; edited: boolean }) {
+  if (flags.length === 0) return null;
+  const warn = flags.some((f) => f.level === "warn");
+  return (
+    <section
+      aria-label="Reviewer notes"
+      className={cn(
+        "rounded-md p-2.5 text-xs",
+        warn ? "bg-warning-soft text-warning" : "bg-muted text-muted-foreground",
+      )}
+    >
+      <p className="mb-1 flex items-center gap-1.5 font-medium">
+        <ClipboardCheck className="size-3.5" />
+        {edited ? "Reviewer notes on Meridian's draft" : "Reviewer notes"}
+      </p>
+      <ul className="space-y-0.5">
+        {flags.map((f) => (
+          <li key={`${f.by}:${f.text}`} className="flex gap-1.5">
+            <span aria-hidden>{f.level === "warn" ? "!" : "·"}</span>
+            <span>
+              {f.text}
+              {f.by === "reviewer" && <span className="opacity-70"> (reviewer model)</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 type Kind = { icon: typeof Mail; label: string; verb: string; done: string };
 
@@ -448,6 +480,7 @@ export function ProposalCard({ proposal: initial }: { proposal: Proposal }) {
             </span>
           </p>
         )}
+        {pending && <ReviewNotes flags={proposal.review ?? []} edited={proposal.version > 1} />}
         {editing ? (
           <Editor proposal={proposal} onDone={() => setEditing(false)} />
         ) : isEmail ? (
