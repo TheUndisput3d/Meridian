@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-28
+
+Milestone M5: memory, documents and web research.
+
+### Added
+- Memory: a profile (name, timezone, working hours, meeting length, signature), names for people and
+  remembered facts, as the `memory` MCP server, with a Memory page. The profile timezone and an owner
+  note reach every agent.
+- Documents: upload PDF, DOCX, Markdown or text; sandboxed parsing (rlimits, isolated interpreter,
+  timeout); heading-aware chunking; local embeddings (`BAAI/bge-small-en-v1.5`) and reranking
+  (`ms-marco-MiniLM-L-6-v2`), shipped in the image; hybrid search (pgvector HNSW + full text, RRF);
+  the `knowledge` MCP server (`search_docs`, `read_passage`, `list_documents`) with page citations;
+  a Docs page with upload, search, passages and the original file.
+- Web search: the `search` MCP server backed by a bundled SearXNG (private network only).
+- An `internal` MCP transport: DB-backed servers run in-process in the worker, through the same host,
+  annotations and approval rules.
+- `no_writes_after_untrusted` per server: memory refuses writes once a run has read untrusted text.
+- Model failover: a model can name a fallback; local models fall back from the GPU Ollama to a
+  CPU-only one, and the answer footer shows which model replied. `make up MODE=open-local` detects
+  the GPU. `qwen3:4b-instruct` is the local default.
+- ADR-006.
+
+### Fixed
+- The app rendered a blank page (duplicate placeholder routes).
+- Small models: the email step is never dropped or given to the wrong agent, the mail agent is asked
+  once to draft the email it was given, a specialist out of steps reports what it found, and an
+  answer that claims an email was prepared or sent when nothing was gets a plain correction.
+- An empty assistant turn is no longer sent back to Ollama (HTTP 400).
+- Search highlighting skips stopwords and fragments inside words.
+
 ## [0.4.0] - 2026-11-23
 
 Milestone M4: scheduling and background workflows.

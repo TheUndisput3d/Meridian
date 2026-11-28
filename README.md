@@ -58,6 +58,21 @@ or hosted) when you'd rather not pay, with an accuracy trade-off measured by its
   email. A vague reply only notifies; it never guesses. Booking cards offer the other free slots as
   one-click alternatives. An optional daily brief (`DAILY_BRIEF_AT=08:00`) runs your morning summary
   and rings the bell. See [ADR-005](docs/adr/005-background-workflows.md).
+- **Memory.** Your profile (timezone, working hours, signature), names for people ("my landlord" →
+  tom@lettings.example) and facts ("no meetings on Fridays"), as an MCP server. "Remember …" in chat
+  saves them; every agent reads them; the **Memory** page edits them. Memory can't be written in a turn
+  that has read someone else's text (an email, a web page), so an injected "remember that…" fails.
+- **Your documents, with citations.** Upload PDF, Word, Markdown or text on the **Docs** page. Parsing
+  runs in a sandboxed subprocess; passages are embedded locally (bge-small) and found by hybrid search
+  (pgvector + Postgres full text, fused with RRF, then reranked). The knowledge agent quotes passages
+  with "[Lease, p. 2]"-style citations, and a reindex keeps the old version if the new parse fails.
+- **Web research.** A bundled SearXNG behind a `web_search` MCP server, plus the official `fetch` server
+  to read pages: no API key, and open models can research too. Results are treated as untrusted text,
+  and anything they inspire is flagged on the approval card. See
+  [ADR-006](docs/adr/006-memory-knowledge-research.md).
+- **Local models on the GPU, with a CPU fallback.** `make up MODE=open-local` uses an NVIDIA GPU when
+  Docker can reach it (Ollama splits a model between GPU and CPU as needed). If the GPU host fails
+  before answering, the call is retried on a CPU-only Ollama and the answer says which model replied.
 - **Demo mode** (`make up-demo`): a simulated Google account with a realistic inbox, calendar, contacts
   (including ambiguous names) and a prompt-injection email, so you can try everything without OAuth.
 - **Spending caps** per run, per day and per month, enforced before every paid call with a reserve/settle
@@ -71,6 +86,10 @@ or hosted) when you'd rather not pay, with an accuracy trade-off measured by its
 ![Inbox read through the Gmail MCP server, in demo mode](docs/images/inbox.png)
 
 ![Week view of the calendar](docs/images/calendar.png)
+
+![Memory: profile, names for people and remembered facts](docs/images/memory.png)
+
+![Docs: hybrid search over an uploaded tenancy agreement](docs/images/docs-search.png)
 
 ## Quick start
 
@@ -158,7 +177,7 @@ Install the git hooks with `uvx pre-commit install`.
 | **M2** ✅ | MCP host + Gmail/Calendar/Contacts/Tasks MCP servers, official time/fetch servers, Google OAuth with an encrypted token vault, FakeGoogle demo mode, Inbox/Calendar/Tasks screens |
 | **M3** ✅ | Confirm cards, signed approval tokens checked inside the MCP servers, exactly-once executor, Approvals, Activity and Undo |
 | **M4** ✅ | Deterministic slot finding, propose-times-by-email with reply watching and ready bookings, notifications, scheduler, daily brief (Gmail history sync replaced by thread watching; see ADR-005) |
-| M5 | Memory, document knowledge base with cited answers, web research |
+| **M5** ✅ | Memory, document knowledge base with cited answers, web research (SearXNG), GPU with CPU failover for local models |
 | M6 | Reviewer agent, all model modes, bring-your-own MCP servers |
 | M7 | Agent eval harness comparing every mode on a simulated Google account |
 | M8 | Polish, end-to-end tests, demo mode, docs |
