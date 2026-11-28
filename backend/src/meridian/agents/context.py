@@ -32,6 +32,7 @@ class RunContext:
     timezone: str = "UTC"
     # What Meridian remembers about the owner (profile, people, facts), for the agents' prompts.
     owner_note: str = ""
+    working_hours: tuple[str, str] = ("09:00", "17:30")
     # The owner's message for this turn, as typed (without the time and owner notes).
     request: str = ""
     # Titles of the proposals made this run (filled in as they are created), so the final answer can

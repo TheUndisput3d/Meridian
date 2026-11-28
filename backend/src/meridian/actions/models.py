@@ -48,6 +48,8 @@ class Proposal(UUIDPrimaryKey, CreatedAt, Base):
     # Proposed after the agent read content written by someone else (an email, a web page).
     untrusted_origin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     origin_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Flags from the reviewer (code checks and the reviewer model): [{level, text, by}].
+    review: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

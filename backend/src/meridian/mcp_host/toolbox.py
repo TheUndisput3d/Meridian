@@ -10,6 +10,7 @@ import jsonschema
 from mcp.types import CallToolResult, TextContent
 
 from meridian.actions.proposals import NewProposal, normalise
+from meridian.actions.review import addresses_in
 from meridian.actions.sink import ActionSink
 from meridian.agents.tools import ToolOutcome
 from meridian.core.logging import get_logger
@@ -62,6 +63,13 @@ def invalid_arguments(arguments: dict[str, Any], input_schema: dict[str, Any]) -
         return None
     where = ".".join(str(p) for p in error.absolute_path)
     return f"{where}: {error.message}" if where else error.message
+
+
+def _result_text(result: CallToolResult) -> str:
+    texts = [c.text for c in result.content if isinstance(c, TextContent)]
+    if result.structured_content:
+        texts.append(json.dumps(result.structured_content, ensure_ascii=False))
+    return "\n".join(texts)
 
 
 def render(result: CallToolResult, *, server: str, untrusted: bool) -> ToolOutcome:
@@ -133,6 +141,9 @@ class MCPToolBox:
         # The latest free slots found in this run, offered as alternatives on the booking card.
         self.last_slots: list[dict[str, Any]] = []
         self.last_slots_people: set[str] = set()
+        # Email addresses in tool results, by whether the server's content is trusted.
+        self.addresses_trusted: set[str] = set()
+        self.addresses_untrusted: set[str] = set()
 
     def _offered(self, agent: str) -> list[HostedTool]:
         return [
@@ -198,6 +209,11 @@ class MCPToolBox:
             )
         if hosted.server.untrusted_content and not result.is_error:
             self.untrusted_seen.add(server)
+        if not result.is_error:
+            seen = addresses_in(_result_text(result))
+            (self.addresses_untrusted if hosted.server.untrusted_content else self.addresses_trusted).update(
+                seen
+            )
         if (server, tool) == ("calendar", "find_slots") and not result.is_error and result.structured_content:
             self.last_slots = list(result.structured_content.get("slots") or [])
             self.last_slots_people = {str(p).lower() for p in result.structured_content.get("checked") or []}
@@ -263,6 +279,8 @@ class MCPToolBox:
                 input_schema=hosted.tool.input_schema,
                 untrusted_sources=set(self.untrusted_seen),
                 context=context,
+                known_addresses=set(self.addresses_trusted),
+                untrusted_addresses=self.addresses_untrusted - self.addresses_trusted,
             )
         )
         return ToolOutcome(

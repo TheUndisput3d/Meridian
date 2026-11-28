@@ -46,7 +46,7 @@ def box(clean_database, servers, conversation):
     """Opens a tool box inside the test (MCP sessions must close in the task that opened them)."""
 
     @asynccontextmanager
-    async def open_box():
+    async def open_box(review=None):
         events: list[tuple[str, dict]] = []
 
         async def emit(kind, data):
@@ -58,7 +58,7 @@ def box(clean_database, servers, conversation):
             )
             for n in servers
         ]
-        scope = RunScope(run_id=uuid.uuid4(), conversation_id=conversation, emit=emit)
+        scope = RunScope(run_id=uuid.uuid4(), conversation_id=conversation, emit=emit, review=review)
         async with MCPHost(configs, in_process=servers) as host:
             toolbox = MCPToolBox(host, ASSIGNMENTS, actions=DbActionSink(clean_database, scope))
             toolbox.events = events  # type: ignore[attr-defined]

@@ -8,6 +8,7 @@ from sqlalchemy import select
 from meridian.actions.executor import ActionExecutor, OutcomeUnknownError
 from meridian.actions.models import ActionLog, Proposal
 from meridian.actions.proposals import EXECUTE_JOB
+from meridian.actions.review import ReviewFlag
 from meridian.core.jobs import Job
 from meridian.mcp_host.hub_client import HubClient
 
@@ -55,6 +56,26 @@ async def test_proposals_after_reading_mail_are_flagged(box, clean_database) -> 
         [proposal] = await proposals(clean_database)
         assert proposal.untrusted_origin is True
         assert "gmail" in proposal.origin_note
+
+
+async def test_proposals_are_reviewed_before_they_are_saved(box, clean_database) -> None:
+    seen = []
+
+    async def review(proposal, new):
+        seen.append(new)
+        return [ReviewFlag(level="warn", text=f"Check {proposal.title}")]
+
+    async with box(review=review) as toolbox:
+        await toolbox.call("people", "contacts__resolve_person", {"name": "Dana"})
+        await toolbox.call("mail", "gmail__search_messages", {"query": "invoice"})
+        await toolbox.call("mail", "gmail__send_email", SEND)
+        [proposal] = await proposals(clean_database)
+        assert proposal.review == [{"level": "warn", "text": f"Check {proposal.title}", "by": "check"}]
+        assert toolbox.events[-1][1]["review"] == proposal.review
+    [new] = seen
+    assert "dana@acme.example" in new.known_addresses  # from the contacts server (trusted)
+    assert new.untrusted_addresses  # from email search results
+    assert not new.untrusted_addresses & new.known_addresses
 
 
 async def test_event_changes_carry_the_current_event_and_unknown_ids_are_refused(box, clean_database) -> None:

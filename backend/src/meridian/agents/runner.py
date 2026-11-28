@@ -11,9 +11,14 @@ from typing import Any
 
 from sqlalchemy import func, select
 
+from meridian.actions import review
+from meridian.actions.models import Proposal
+from meridian.actions.proposals import NewProposal
+from meridian.actions.review import ReviewFlag, addresses_in
 from meridian.agents.context import RunContext
 from meridian.agents.graph import opening_messages, run_graph
 from meridian.agents.limits import LOCAL_LIMITS, Limits
+from meridian.agents.specs import prompt
 from meridian.agents.tools import NoTools, RunScope, ToolBox
 from meridian.conversations.events import RunRecorder
 from meridian.conversations.models import RUN_TERMINAL, ChatMessage, Run, RunEvent
@@ -26,7 +31,7 @@ from meridian.llm.budget import BudgetExceededError, Caps, LedgerMeter
 from meridian.llm.catalog import Catalog, Mode
 from meridian.llm.gateway import Gateway, PaidProviderNotAllowedError
 from meridian.llm.models import UsageEntry
-from meridian.llm.types import LLMError
+from meridian.llm.types import ChatRequest, ChatResponse, LLMError
 from meridian.memory import service as memory
 from meridian.settings import Settings
 
@@ -40,6 +45,41 @@ ToolBoxFactory = Callable[[RunScope], AbstractAsyncContextManager[ToolBox]]
 @asynccontextmanager
 async def no_tools(_: RunScope) -> AsyncIterator[ToolBox]:
     yield NoTools()
+
+
+async def review_proposal(ctx: RunContext, proposal: Proposal, new: NewProposal) -> list[ReviewFlag]:
+    """Code checks, then the mode's reviewer model, for one proposal (flags for its card)."""
+    known = new.known_addresses | addresses_in(ctx.request) | addresses_in(ctx.owner_note)
+    flags = review.check(
+        proposal.kind,
+        proposal.arguments,
+        now=ctx.now,
+        timezone=ctx.timezone,
+        working_hours=ctx.working_hours,
+        known=known,
+        untrusted_seen=new.untrusted_addresses,
+        untrusted_sources=new.untrusted_sources,
+    )
+
+    async def call(request: ChatRequest) -> ChatResponse:
+        return await ctx.call_model("reviewer", "reviewer", request)
+
+    flags += await review.model_review(
+        call,
+        system=prompt("reviewer"),
+        request=ctx.request,
+        owner_note=ctx.owner_note,
+        now=f"{ctx.now.isoformat()} ({ctx.timezone})",
+        kind=proposal.kind,
+        title=proposal.title,
+        args=proposal.arguments,
+        found=flags,
+    )
+    if flags:
+        await ctx.recorder.emit(
+            "agent.note", {"agent": "reviewer", "text": f"{len(flags)} note(s) on: {proposal.title}"}
+        )
+    return flags
 
 
 class RunCancelledError(Exception):
@@ -81,6 +121,11 @@ class AgentRunner:
 
         recorder = RunRecorder(self.db, run_id)
         proposals: list[str] = []
+        # Filled in once the run context exists (the tool box, and so the sink, is built first).
+        contexts: list[RunContext] = []
+
+        async def review(proposal: Proposal, new: NewProposal) -> list[ReviewFlag]:
+            return await review_proposal(contexts[0], proposal, new) if contexts else []
 
         async def emit(type_: str, data: dict[str, Any] | None = None) -> None:
             if type_ == "proposal.created" and data:
@@ -88,10 +133,18 @@ class AgentRunner:
             await recorder.emit(type_, data)
 
         try:
-            scope = RunScope(run_id=run_id, conversation_id=conversation_id, emit=emit)
+            scope = RunScope(run_id=run_id, conversation_id=conversation_id, emit=emit, review=review)
             async with self.toolbox(scope) as tools:
                 await self._execute(
-                    job, run_id, mode_id, conversation_id, user_message_id, recorder, tools, proposals
+                    job,
+                    run_id,
+                    mode_id,
+                    conversation_id,
+                    user_message_id,
+                    recorder,
+                    tools,
+                    proposals,
+                    contexts,
                 )
         except Exception as error:
             # Unexpected failure: retry the job if attempts remain, otherwise fail the run visibly.
@@ -113,6 +166,7 @@ class AgentRunner:
         recorder: RunRecorder,
         tools: ToolBox,
         proposals: list[str],
+        contexts: list[RunContext] | None = None,
     ) -> None:
         mode = self.catalog.mode(mode_id)
         history, user_text = await self._history(conversation_id, user_message_id)
@@ -145,9 +199,12 @@ class AgentRunner:
             now=datetime.now(UTC).replace(microsecond=0),
             timezone=profile.timezone or self.settings.owner_timezone,
             owner_note=owner_note,
+            working_hours=(profile.working_start, profile.working_end),
             proposals=proposals,
             check_cancelled=check_cancelled,
         )
+        if contexts is not None:
+            contexts.append(ctx)
         await recorder.emit("run.started", _mode_info(mode))
         try:
             async with asyncio.timeout(limits.run_deadline_seconds):
