@@ -50,5 +50,24 @@ modes:
     group: Open source
     description: Free and fully private on your GPU. Lower accuracy; code drives the workflow.
     roles: {orchestrator: qwen3:4b-instruct, specialist: qwen3:4b-instruct, reviewer: qwen3:4b-instruct}
-    # OLLAMA_MODEL overrides every role (e.g. qwen3:1.7b on CPU-only machines).
+    # OLLAMA_MODEL overrides the local roles (e.g. qwen3:1.7b on CPU-only machines).
+    role_override_env: OLLAMA_MODEL
+  open-hosted:
+    label: Open (hosted)
+    group: Open source
+    description: An open-weight model on any OpenAI-compatible host. No GPU needed; agentic.
+    roles: {orchestrator: open-hosted, specialist: open-hosted, reviewer: open-hosted}
+  hybrid-claude:
+    label: Hybrid (Claude + local)
+    group: Hybrid
+    description: Claude plans, reviews and writes; local Qwen specialists read your mail and files on your machine.
+    roles: {orchestrator: claude-sonnet-5-5, specialist: qwen3:4b-instruct, reviewer: claude-haiku-5-5}
+    effort: {orchestrator: medium, reviewer: low}
+    role_override_env: OLLAMA_MODEL
+  hybrid-openai:
+    label: Hybrid (OpenAI + local)
+    group: Hybrid
+    description: OpenAI plans, reviews and writes; local Qwen specialists read your mail and files on your machine.
+    roles: {orchestrator: gpt-6.2-sol, specialist: qwen3:4b-instruct, reviewer: gpt-6-luna}
+    effort: {orchestrator: medium, reviewer: low}
     role_override_env: OLLAMA_MODEL

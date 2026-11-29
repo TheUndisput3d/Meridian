@@ -87,3 +87,49 @@ def test_unavailable_reason_names_the_key_to_add() -> None:
     status = catalog.status(catalog.mode("claude-balanced"), {})
     assert not status.available
     assert status.reason == "Add ANTHROPIC_API_KEY to .env to use this mode."
+
+
+def test_open_hosted_needs_its_model_and_price_from_env() -> None:
+    cat = catalog({"OPEN_HOSTED_API_KEY": "k"})
+    status = cat.status(cat.mode("open-hosted"), {"OPEN_HOSTED_API_KEY": "k"})
+    assert not status.available
+    assert status.reason == "Set OPEN_HOSTED_MODEL and OPEN_HOSTED_PRICE in .env to use this mode."
+
+    env = {"OPEN_HOSTED_API_KEY": "k", "OPEN_HOSTED_MODEL": "qwen/qwen3-235b", "OPEN_HOSTED_PRICE": "0.2/0.6"}
+    cat = catalog(env)
+    mode = cat.mode("open-hosted")
+    assert cat.status(mode, env).available
+    model = mode.binding("orchestrator").model
+    assert model.request_model == "qwen/qwen3-235b"
+    assert model.label == "Open model (hosted): qwen/qwen3-235b"
+    assert (model.price.input, model.price.output) == (Decimal("0.2"), Decimal("0.6"))
+    assert mode.paid
+    assert mode.strategy == "agentic"
+    assert model.provider.resolved_base_url(env) == "https://openrouter.ai/api/v1"
+
+
+@pytest.mark.parametrize("price", ["", "free", "0.2", "-1/2", "1/2/3"])
+def test_malformed_prices_keep_the_mode_unavailable(price) -> None:
+    env = {"OPEN_HOSTED_API_KEY": "k", "OPEN_HOSTED_MODEL": "m", "OPEN_HOSTED_PRICE": price}
+    cat = catalog(env)
+    assert (
+        cat.status(cat.mode("open-hosted"), env).reason == "Set OPEN_HOSTED_PRICE in .env to use this mode."
+    )
+
+
+def test_weak_hosted_models_can_switch_to_the_scaffolded_strategy() -> None:
+    env = {"OPEN_HOSTED_MODEL": "m", "OPEN_HOSTED_PRICE": "0/0", "OPEN_HOSTED_TOOL_CALLING": "weak"}
+    assert catalog(env).mode("open-hosted").strategy == "scaffolded"
+
+
+def test_hybrid_modes_plan_with_a_paid_model_and_read_locally() -> None:
+    cat = catalog({"OLLAMA_MODEL": "qwen3:1.7b"})
+    for mode_id, planner in (("hybrid-claude", "claude-sonnet-5-5"), ("hybrid-openai", "gpt-6.2-sol")):
+        mode = cat.mode(mode_id)
+        assert mode.binding("orchestrator").model.id == planner  # the override leaves paid roles alone
+        assert mode.binding("specialist").model.id == "qwen3:1.7b"
+        assert mode.binding("reviewer").model.provider.paid
+        assert mode.strategy == "scaffolded"  # the small specialist decides the strategy
+        assert mode.paid
+    status = cat.status(cat.mode("hybrid-claude"), {})
+    assert status.reason == "Add ANTHROPIC_API_KEY to .env to use this mode."

@@ -89,6 +89,8 @@ class ModelSpec:
     # Catalogue id of a model to retry on when this one's host fails before answering
     # (GPU out of memory, driver error, host down). Used only if that model's provider is configured.
     fallback: str | None = None
+    # .env variables this model still needs before it can be used (model_env / price_env).
+    missing_env: tuple[str, ...] = ()
 
     @property
     def request_model(self) -> str:
@@ -139,7 +141,10 @@ class Catalog:
             raise KeyError(f"Unknown mode {mode_id!r}") from None
 
     def status(self, mode: Mode, env: Mapping[str, str]) -> ModeStatus:
+        unset = sorted({name for b in mode.roles.values() for name in b.model.missing_env})
         missing = sorted(p.name for p in mode.providers() if not p.is_configured(env))
+        if unset and not missing:
+            return ModeStatus(mode, False, f"Set {' and '.join(unset)} in .env to use this mode.")
         if missing:
             # Name the primary variable per provider; alternatives (e.g. auth tokens) are in .env.example.
             keys = [p.credential_env[0] for p in mode.providers() if p.name in missing and p.credential_env]
@@ -172,6 +177,17 @@ def _price(raw: dict[str, Any]) -> Price:
     )
 
 
+def _env_price(value: str) -> Price | None:
+    """'0.20/0.60' -> USD per million input/output tokens; None if unset or malformed."""
+    try:
+        given, out = (Decimal(part.strip()) for part in value.split("/"))
+    except (ValueError, ArithmeticError):
+        return None
+    if given < 0 or out < 0:
+        return None
+    return Price(input=given, output=out)
+
+
 def load_catalog(config_dir: Path, env: Mapping[str, str] | None = None) -> Catalog:
     env = os.environ if env is None else env
     models_raw = yaml.safe_load((config_dir / "models.yaml").read_text())
@@ -193,16 +209,34 @@ def load_catalog(config_dir: Path, env: Mapping[str, str] | None = None) -> Cata
     for model_id, raw in (models_raw.get("models") or {}).items():
         if raw["provider"] not in providers:
             raise ValueError(f"Model {model_id} references unknown provider {raw['provider']}")
+        label, price, api_model = raw.get("label", model_id), _price(raw["price"]), raw.get("model", "")
+        capabilities = dict(raw["capabilities"])
+        missing: list[str] = []
+        if raw.get("model_env"):
+            api_model = env.get(raw["model_env"], "").strip()
+            if api_model:
+                label = f"{label}: {api_model}"
+            else:
+                missing.append(raw["model_env"])
+        if raw.get("price_env"):
+            env_price = _env_price(env.get(raw["price_env"], ""))
+            if env_price is None:
+                missing.append(raw["price_env"])
+            else:
+                price = env_price
+        if raw.get("tool_calling_env") and env.get(raw["tool_calling_env"]) in ("strong", "weak"):
+            capabilities["tool_calling"] = env[raw["tool_calling_env"]]
         models[model_id] = ModelSpec(
             id=model_id,
             provider=providers[raw["provider"]],
-            label=raw.get("label", model_id),
-            price=_price(raw["price"]),
-            capabilities=Capabilities(**raw["capabilities"]),
+            label=label,
+            price=price,
+            capabilities=Capabilities(**capabilities),
             refusal_fallbacks=raw.get("refusal_fallbacks"),
             extra_body=raw.get("extra_body"),
-            api_model=raw.get("model", ""),
+            api_model=api_model,
             fallback=raw.get("fallback"),
+            missing_env=tuple(missing),
         )
     for spec in models.values():
         if spec.fallback and spec.fallback not in models:
@@ -215,7 +249,8 @@ def load_catalog(config_dir: Path, env: Mapping[str, str] | None = None) -> Cata
         roles: dict[Role, RoleBinding] = {}
         for role in ROLES:
             model_id = raw["roles"][role]
-            if override:
+            # The override swaps local models only (in hybrid modes the paid roles stay).
+            if override and model_id in models and not models[model_id].provider.paid:
                 if override not in models:
                     base = models[model_id]
                     models[override] = ModelSpec(
