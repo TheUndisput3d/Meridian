@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Reviewer: every proposal gets code checks (recipients seen only in others' content or nowhere,
+  mass email, past, weekend or out-of-hours events) and a review by the mode's reviewer model;
+  notes show on the approval card.
+- Tavily as a web search backend when `TAVILY_API_KEY` is set, with SearXNG as the fallback.
+
 ## [0.5.0] - 2026-11-28
 
 Milestone M5: memory, documents and web research.

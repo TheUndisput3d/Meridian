@@ -66,8 +66,10 @@ or hosted) when you'd rather not pay, with an accuracy trade-off measured by its
   runs in a sandboxed subprocess; passages are embedded locally (bge-small) and found by hybrid search
   (pgvector + Postgres full text, fused with RRF, then reranked). The knowledge agent quotes passages
   with "[Lease, p. 2]"-style citations, and a reindex keeps the old version if the new parse fails.
-- **Web research.** A bundled SearXNG behind a `web_search` MCP server, plus the official `fetch` server
-  to read pages: no API key, and open models can research too. Results are treated as untrusted text,
+- **Web research.** A `web_search` MCP server backed by [Tavily](https://tavily.com) when
+  `TAVILY_API_KEY` is set (its free plan covers 1,000 searches a month), with a bundled SearXNG as the
+  keyless default and fallback, plus the official `fetch` server to read pages. Open models can
+  research too. Results are treated as untrusted text,
   and anything they inspire is flagged on the approval card. See
   [ADR-006](docs/adr/006-memory-knowledge-research.md).
 - **Local models on the GPU, with a CPU fallback.** `make up MODE=open-local` uses an NVIDIA GPU when

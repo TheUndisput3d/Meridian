@@ -1,7 +1,8 @@
-"""meridian-search: web search for the Research agent, backed by a self-hosted SearXNG.
+"""meridian-search: web search for the Research agent.
 
-Paid modes can use the model provider's own web search instead; this server is what open models
-use, so they need no API key and send queries only to the search engines SearXNG fans out to.
+Backends: Tavily (a search API built for agents, when TAVILY_API_KEY is set) and a self-hosted
+SearXNG (no key; queries go only to the engines it fans out to). With both, SearXNG takes over when
+Tavily fails (plan limit, rate limit, outage). Paid modes can also use the provider's own search.
 Results are other people's text: the host marks them as untrusted data.
 """
 
@@ -87,6 +88,90 @@ class SearxngBackend:
             if len(results) >= max_results:
                 break
         return results
+
+
+TAVILY_URL = "https://api.tavily.com/search"
+TAVILY_ERRORS = {
+    401: "the Tavily API key is missing or invalid",
+    429: "Tavily is rate limiting requests",
+    432: "the Tavily plan's usage limit is reached",
+    433: "the Tavily pay-as-you-go limit is reached",
+}
+
+
+class TavilyBackend:
+    """Tavily Search API (POST /search, Bearer key). Basic depth: 1 credit per search."""
+
+    def __init__(self, api_key: str, http: httpx.AsyncClient | None = None, url: str = TAVILY_URL) -> None:
+        self.url = url
+        self.headers = {"Authorization": f"Bearer {api_key}"}
+        self.http = http or httpx.AsyncClient(timeout=20)
+
+    async def search(self, query: str, max_results: int, recency: Recency) -> list[WebResult]:
+        body: dict[str, object] = {
+            "query": query,
+            "max_results": max_results,
+            "search_depth": "basic",
+            "include_published_date": True,
+        }
+        if recency:
+            body["time_range"] = recency
+        try:
+            response = await self.http.post(self.url, json=body, headers=self.headers)
+        except httpx.HTTPError as error:
+            raise SearchBackendError(f"Tavily could not be reached ({type(error).__name__})") from error
+        if response.status_code != 200:
+            reason = TAVILY_ERRORS.get(response.status_code, f"Tavily answered HTTP {response.status_code}")
+            raise SearchBackendError(reason)
+        results: list[WebResult] = []
+        for item in response.json().get("results", []):
+            url = str(item.get("url") or "")
+            if not url.startswith(("http://", "https://")) or any(r.url == url for r in results):
+                continue
+            published = None
+            if item.get("published_date"):
+                try:
+                    published = datetime.fromisoformat(str(item["published_date"]))
+                except ValueError:
+                    published = None
+            results.append(
+                WebResult(
+                    title=str(item.get("title") or "")[:300],
+                    url=url,
+                    snippet=" ".join(str(item.get("content") or "").split())[:600],
+                    site=urlsplit(url).hostname or "",
+                    published=published,
+                )
+            )
+        return results[:max_results]
+
+
+class FallbackBackend:
+    """Tries each backend in order; the next one runs only if the previous one failed."""
+
+    def __init__(self, *backends: SearchBackend) -> None:
+        self.backends = backends
+
+    async def search(self, query: str, max_results: int, recency: Recency) -> list[WebResult]:
+        errors: list[str] = []
+        for backend in self.backends:
+            try:
+                return await backend.search(query, max_results, recency)
+            except SearchBackendError as error:
+                errors.append(str(error))
+        raise SearchBackendError("; ".join(errors) or "no search backend is configured")
+
+
+def search_backend(tavily_api_key: str = "", searxng_url: str = "") -> SearchBackend | None:
+    """Tavily first when it has a key, SearXNG as the keyless fallback; None leaves search out."""
+    backends: list[SearchBackend] = []
+    if tavily_api_key:
+        backends.append(TavilyBackend(tavily_api_key))
+    if searxng_url:
+        backends.append(SearxngBackend(searxng_url))
+    if not backends:
+        return None
+    return backends[0] if len(backends) == 1 else FallbackBackend(*backends)
 
 
 def build_search_server(backend: SearchBackend) -> MCPServer:

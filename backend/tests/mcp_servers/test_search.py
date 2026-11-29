@@ -1,10 +1,20 @@
-"""The web search MCP server and its SearXNG backend (no network: httpx MockTransport)."""
+"""The web search MCP server and its Tavily and SearXNG backends (no network: httpx MockTransport)."""
+
+import json
 
 import httpx
 import pytest
 from mcp.client.client import Client
 
-from meridian.mcp_servers.search import SearchBackendError, SearxngBackend, WebResult, build_search_server
+from meridian.mcp_servers.search import (
+    FallbackBackend,
+    SearchBackendError,
+    SearxngBackend,
+    TavilyBackend,
+    WebResult,
+    build_search_server,
+    search_backend,
+)
 
 SEARXNG_REPLY = {
     "results": [
@@ -89,3 +99,73 @@ async def test_web_search_errors_tell_the_agent_what_happened() -> None:
         result = await client.call_tool("web_search", {"query": "x"})
         assert result.is_error
         assert "Web search failed" in result.content[0].text
+
+
+TAVILY_REPLY = {
+    "query": "coworking bristol",
+    "results": [
+        {
+            "title": "Desk Co",
+            "url": "https://desk.example/",
+            "content": "Hot  desks",
+            "score": 0.9,
+            "published_date": "2026-11-02T10:00:00",
+        },
+        {"title": "Dup", "url": "https://desk.example/", "content": "dup", "score": 0.5},
+        {"title": "Hub", "url": "https://hub.example/", "content": "Quiet", "score": 0.4},
+    ],
+    "response_time": 1.2,
+}
+
+
+async def test_tavily_request_and_results() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=TAVILY_REPLY)
+
+    backend = TavilyBackend("tvly-test", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    results = await backend.search("coworking bristol", 5, "week")
+    assert [r.url for r in results] == ["https://desk.example/", "https://hub.example/"]
+    assert results[0].snippet == "Hot desks"
+    assert results[0].published is not None
+    request = seen[0]
+    assert request.method == "POST"
+    assert str(request.url) == "https://api.tavily.com/search"
+    assert request.headers["authorization"] == "Bearer tvly-test"
+    body = json.loads(request.content)
+    assert body == {
+        "query": "coworking bristol",
+        "max_results": 5,
+        "search_depth": "basic",
+        "include_published_date": True,
+        "time_range": "week",
+    }
+
+
+@pytest.mark.parametrize(("status", "reason"), [(401, "invalid"), (432, "usage limit"), (500, "HTTP 500")])
+async def test_tavily_errors_say_what_happened(status, reason) -> None:
+    backend = TavilyBackend(
+        "k", httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(status, json={})))
+    )
+    with pytest.raises(SearchBackendError, match=reason):
+        await backend.search("x", 3, "")
+
+
+async def test_searxng_takes_over_when_tavily_fails() -> None:
+    working = FakeBackend()
+    backend = FallbackBackend(FakeBackend(fail=True), working)
+    assert (await backend.search("x", 3, ""))[0].url == "https://desk.example/"
+    assert working.calls == [("x", 3, "")]
+    with pytest.raises(SearchBackendError, match=r"could not be reached.*; .*could not be reached"):
+        await FallbackBackend(FakeBackend(fail=True), FakeBackend(fail=True)).search("x", 3, "")
+
+
+def test_backend_selection() -> None:
+    assert search_backend() is None
+    assert isinstance(search_backend(searxng_url="http://searxng:8080"), SearxngBackend)
+    assert isinstance(search_backend(tavily_api_key="k"), TavilyBackend)
+    both = search_backend("k", "http://searxng:8080")
+    assert isinstance(both, FallbackBackend)
+    assert [type(b) for b in both.backends] == [TavilyBackend, SearxngBackend]
