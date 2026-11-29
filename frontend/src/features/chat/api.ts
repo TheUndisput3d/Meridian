@@ -54,6 +54,22 @@ export function useSendMessage(conversationId: string) {
   });
 }
 
+/** Answer the latest user message again in another mode. */
+export function useRetryMessage(conversationId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ messageId, modeId }: { messageId: string; modeId: string }) =>
+      api<Run>(`/api/conversations/${conversationId}/messages/${messageId}/retry`, {
+        json: { mode_id: modeId },
+      }),
+    onSuccess: (run) => {
+      qc.setQueryData<ConversationDetail>(chatKeys.conversation(conversationId), (old) =>
+        old ? { ...old, mode_id: run.mode_id, active_run: run } : old,
+      );
+    },
+  });
+}
+
 /** Create a conversation and send its first message. */
 export function useStartConversation() {
   const qc = useQueryClient();
@@ -110,5 +126,12 @@ export function useModeSelection(conversationMode?: string | null) {
     setPicked(id);
     localStorage.setItem(MODE_KEY, id);
   };
-  return { modes: list, modeId, mode: list.find((m) => m.id === modeId), select, loading: modes.isLoading };
+  return {
+    modes: list,
+    modeId,
+    mode: list.find((m) => m.id === modeId),
+    defaultId: modes.data?.default ?? null,
+    select,
+    loading: modes.isLoading,
+  };
 }

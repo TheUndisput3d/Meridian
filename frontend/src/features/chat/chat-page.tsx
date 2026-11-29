@@ -11,12 +11,14 @@ import {
   useCancelRun,
   useConversation,
   useModeSelection,
+  useRetryMessage,
   useSendMessage,
   useStartConversation,
 } from "./api";
 import { Composer } from "./composer";
 import { AssistantMessage, LiveAssistantMessage, UserMessage } from "./messages";
 import { ModePicker } from "./mode-picker";
+import { retryOffer } from "./retry";
 import { useRunStream } from "./use-run-stream";
 
 const SUGGESTIONS = [
@@ -110,6 +112,7 @@ export function ConversationPage({ conversationId }: { conversationId: string })
   const conversation = useConversation(conversationId);
   const selection = useModeSelection(conversation.data?.mode_id);
   const sendMessage = useSendMessage(conversationId);
+  const retryMessage = useRetryMessage(conversationId);
   const cancel = useCancelRun();
   const [draft, setDraft] = useState("");
 
@@ -128,6 +131,25 @@ export function ConversationPage({ conversationId }: { conversationId: string })
     return byRun;
   }, [conversation.data?.proposals]);
   const busy = !!activeRun;
+  // A failed local answer can be retried once in a paid mode (only the latest answer).
+  const last = messages.at(-1);
+  const lastUser = messages.findLast((m) => m.role === "user");
+  const offer =
+    !busy && last?.role === "assistant" && lastUser
+      ? retryOffer(last, selection.modes, selection.defaultId)
+      : null;
+  const retry =
+    offer && lastUser
+      ? {
+          label: offer.label,
+          pending: retryMessage.isPending,
+          onRetry: () =>
+            retryMessage.mutate(
+              { messageId: lastUser.id, modeId: offer.id },
+              { onError: (error) => toast.error(errorMessage(error)) },
+            ),
+        }
+      : undefined;
   const title = conversation.data?.title;
   useEffect(() => {
     document.title = title ? `${title} · Meridian` : "Meridian";
@@ -177,6 +199,7 @@ export function ConversationPage({ conversationId }: { conversationId: string })
                 key={message.id}
                 message={message}
                 proposals={message.run_id ? proposalsByRun.get(message.run_id) : undefined}
+                retry={message === last ? retry : undefined}
               />
             ),
           )}
