@@ -41,6 +41,14 @@ class ServerConfig:
     # Refuse this server's writes once the run has read text written by others (emails, web pages),
     # so injected instructions can't plant something that lasts (memory, documents).
     no_writes_after_untrusted: bool = False
+    # Extra HTTP headers (a bring-your-own server's own token). Never logged.
+    headers: tuple[tuple[str, str], ...] = ()
+    # Bring-your-own servers: the tools fingerprint the owner approved. A server offering anything
+    # else is not connected.
+    approved_fingerprint: str = ""
+
+    def __repr__(self) -> str:  # keep header values (tokens) out of logs and tracebacks
+        return f"ServerConfig(name={self.name!r}, transport={self.transport!r}, trust={self.trust!r})"
 
 
 def load_servers(path: Path, env: Mapping[str, str]) -> list[ServerConfig]:

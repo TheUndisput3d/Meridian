@@ -12,7 +12,7 @@ is looked up in Gmail before sending again, and an event uses the proposal id as
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import select
 
@@ -46,11 +46,21 @@ def _detail(result: dict[str, Any] | None) -> dict[str, Any]:
     return detail
 
 
+class External(Protocol):
+    def handles(self, server: str) -> bool: ...
+
+    async def call(self, server: str, tool: str, arguments: dict[str, Any]) -> dict[str, Any]: ...
+
+
 class ActionExecutor:
-    def __init__(self, db: Database, hub: HubClient, signing_key: str | None) -> None:
+    def __init__(
+        self, db: Database, hub: HubClient, signing_key: str | None, external: External | None = None
+    ) -> None:
         self.db = db
         self.hub = hub
         self.signing_key = signing_key
+        # Calls to the owner's bring-your-own MCP servers (no approval token, no automatic retries).
+        self.external = external
 
     async def __call__(self, job: ClaimedJob) -> None:
         try:
@@ -89,14 +99,21 @@ class ActionExecutor:
         )
         result: dict[str, Any] | None = None
         error: str | None = None
+        external = self.external is not None and self.external.handles(server)
         try:
-            result = await self.hub.call(server, tool, {**arguments, TOKEN_ARGUMENT: token})
+            if external:
+                assert self.external is not None
+                result = await self.external.call(server, tool, arguments)
+            else:
+                result = await self.hub.call(server, tool, {**arguments, TOKEN_ARGUMENT: token})
             outcome = "succeeded"
         except HubCallError as failure:
             error = str(failure)
             outcome = "unknown" if failure.unreachable else "failed"
 
-        retry = outcome == "unknown" and job.attempts < job.max_attempts
+        # First-party servers make retries safe (Message-ID, event id); third-party ones can't promise
+        # that, so an unknown outcome there waits for the owner to check and retry by hand.
+        retry = outcome == "unknown" and not external and job.attempts < job.max_attempts
         async with self.db.session() as session:
             proposal = await session.get(Proposal, proposal_id, with_for_update=True)
             assert proposal is not None

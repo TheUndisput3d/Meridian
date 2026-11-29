@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import operator
 import re
+from dataclasses import replace
 from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -64,8 +65,14 @@ async def available_specialists(ctx: RunContext) -> list[AgentSpec]:
     web = ctx.gateway.model_for("specialist").capabilities.web_search
     out = []
     for spec in SPECIALISTS.values():
-        if await ctx.tools.tools_for(spec.name) or (spec.native_web_search and web):
-            out.append(spec)
+        tools = await ctx.tools.tools_for(spec.name)
+        if not tools and not (spec.native_web_search and web):
+            continue
+        if spec.name == "integrations":
+            # The planner can't know what the owner connected: list the tools it would get.
+            names = ", ".join(t.name for t in tools[:15])
+            spec = replace(spec, description=f"{spec.description} Its tools: {names}.")
+        out.append(spec)
     return out
 
 

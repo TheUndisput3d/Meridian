@@ -65,6 +65,13 @@ SPECIALISTS: dict[str, AgentSpec] = {
             servers=("search", "fetch"),
             native_web_search=True,
         ),
+        AgentSpec(
+            "integrations",
+            "Integrations agent",
+            "Uses the other apps and services the owner connected in Settings (their own MCP servers, "
+            "e.g. Notion, GitHub, a home server).",
+            servers=(),  # assigned per run: every approved bring-your-own server
+        ),
     )
 }
 

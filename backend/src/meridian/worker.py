@@ -22,11 +22,14 @@ from meridian.core.db import Database
 from meridian.core.logging import configure_logging
 from meridian.core.worker import Worker
 from meridian.google.vault import google_connected
+from meridian.integrations import service as integrations
+from meridian.integrations.caller import IntegrationCaller
 from meridian.knowledge.embeddings import build_embedder, build_reranker
 from meridian.knowledge.service import INGEST_JOB, Ingestor
 from meridian.llm.catalog import default_config_dir, get_catalog
 from meridian.mcp_host.factory import mcp_toolbox_factory
 from meridian.mcp_host.hub_client import HubClient
+from meridian.mcp_host.registry import ServerConfig
 from meridian.mcp_servers.knowledge import build_knowledge_server
 from meridian.mcp_servers.memory import build_memory_server
 from meridian.settings import get_settings
@@ -56,6 +59,16 @@ async def main() -> None:
         "memory": build_memory_server(db),
         "knowledge": build_knowledge_server(db, embedder, reranker),
     }
+    cipher = settings.token_cipher()
+
+    async def byo_servers() -> list[ServerConfig]:
+        async with db.session() as session:
+            return await integrations.server_configs(session, cipher)
+
+    async def byo_changed(names: set[str]) -> None:
+        async with db.session() as session:
+            await integrations.mark_changed(session, names)
+
     toolbox = mcp_toolbox_factory(
         default_config_dir() / "mcp_servers.yaml",
         env,
@@ -63,10 +76,12 @@ async def main() -> None:
         checks={"google": google_ready},
         actions=actions if signing_key else None,
         internal=internal,
+        extra_servers=byo_servers,
+        on_changed=byo_changed,
     )
     runner = AgentRunner(db, settings, get_catalog(), toolbox=toolbox)
     hub = HubClient(settings.mcp_hub_url, token, in_process=internal)
-    executor = ActionExecutor(db, hub, signing_key)
+    executor = ActionExecutor(db, hub, signing_key, IntegrationCaller(db, cipher))
     watcher = FollowUpWatcher(db, hub)
     schedules = [
         Schedule("followups", CHECK_JOB, every=timedelta(minutes=settings.followup_check_minutes)),
