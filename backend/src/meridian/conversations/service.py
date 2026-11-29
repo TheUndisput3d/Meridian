@@ -60,3 +60,20 @@ async def start_turn(
     await jobs.enqueue(session, AGENT_RUN_JOB, {"run_id": str(run.id)}, max_attempts=2)
     await session.flush()
     return message, run
+
+
+async def retry_turn(
+    session: AsyncSession, conversation: Conversation, message: ChatMessage, mode_id: str
+) -> Run:
+    """Answer the same user message again in another mode (e.g. a paid one after a local failure).
+
+    The new run's history ends before this message, so the failed answer is not fed back in.
+    """
+    run = Run(conversation_id=conversation.id, user_message_id=message.id, mode_id=mode_id, status="queued")
+    session.add(run)
+    await session.flush()
+    message.run_id = run.id
+    conversation.mode_id = mode_id
+    await jobs.enqueue(session, AGENT_RUN_JOB, {"run_id": str(run.id)}, max_attempts=2)
+    await session.flush()
+    return run
