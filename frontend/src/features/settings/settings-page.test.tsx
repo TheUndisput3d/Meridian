@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GoogleStatus } from "@/features/google/types";
@@ -34,6 +34,7 @@ function renderSettings(status: Partial<GoogleStatus>, extra: Record<string, () 
   const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = typeof input === "string" ? input : (input as Request).url;
     if (url === "/api/google/status") return json({ ...base, ...status });
+    if (url === "/api/integrations" && !extra[url]) return json([]);
     const handler = extra[url];
     if (!handler) throw new Error(`Unexpected request to ${url}`);
     return handler();
@@ -94,6 +95,7 @@ describe("SettingsPage → Google", () => {
   it("says when it is running on demo data", async () => {
     renderSettings({ mode: "demo", connected: true, email: "alex@example.com (demo)" });
     expect(await screen.findByText("Demo data")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /connect/i })).not.toBeInTheDocument();
+    const google = screen.getByRole("region", { name: /google/i });
+    expect(within(google).queryByRole("button", { name: /connect/i })).not.toBeInTheDocument();
   });
 });
