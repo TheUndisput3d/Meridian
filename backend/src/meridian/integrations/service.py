@@ -106,6 +106,17 @@ async def inspect_remote(url: str, token: str | None) -> list[Tool]:
         await http.aclose()
 
 
+def describe(error: BaseException) -> str:
+    """The innermost cause, not "unhandled errors in a TaskGroup"."""
+    while isinstance(error, BaseExceptionGroup) and error.exceptions:
+        error = error.exceptions[0]
+    response = getattr(error, "response", None)
+    if response is not None and getattr(response, "status_code", None):
+        reason = getattr(response, "reason_phrase", "")
+        return f"the server answered HTTP {response.status_code} {reason}".strip()
+    return f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
+
+
 def _tool_info(tool: Tool, trust: Trust) -> ToolInfo:
     a = tool.annotations
     config = ServerConfig(name="x", title="x", transport="http", trust=trust)
@@ -150,7 +161,7 @@ async def _store_inspection(row: McpIntegration, token: str | None, inspector: I
     try:
         tools = await inspector(row.url, token)
     except Exception as error:  # any connection failure is shown to the owner
-        row.last_error = f"Could not list the server's tools: {type(error).__name__}: {error}"[:500]
+        row.last_error = f"Could not list the server's tools: {describe(error)}"[:500]
         return
     if len(tools) > MAX_TOOLS:
         row.last_error = f"The server offers {len(tools)} tools; at most {MAX_TOOLS} are supported."
