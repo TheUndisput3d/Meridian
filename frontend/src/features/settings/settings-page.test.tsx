@@ -26,6 +26,8 @@ const base: GoogleStatus = {
   redirect_uri: "http://localhost:8080/api/google/callback",
 };
 
+const ZERO = { spent_usd: "0", cap_usd: "2.00" };
+
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
@@ -35,6 +37,8 @@ function renderSettings(status: Partial<GoogleStatus>, extra: Record<string, () 
     const url = typeof input === "string" ? input : (input as Request).url;
     if (url === "/api/google/status") return json({ ...base, ...status });
     if (url === "/api/integrations" && !extra[url]) return json([]);
+    if (url === "/api/usage" && !extra[url])
+      return json({ today: ZERO, month: ZERO, per_run_cap_usd: "0.50", days: [], models: [] });
     const handler = extra[url];
     if (!handler) throw new Error(`Unexpected request to ${url}`);
     return handler();
