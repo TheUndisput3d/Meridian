@@ -11,6 +11,14 @@ All notable changes to this project are documented here. The format follows
   mass email, past, weekend or out-of-hours events) and a review by the mode's reviewer model;
   notes show on the approval card.
 - Tavily as a web search backend when `TAVILY_API_KEY` is set, with SearXNG as the fallback.
+- Hybrid modes (Claude or OpenAI for planning and writing, local Qwen for reading) and Open
+  (hosted) for any OpenAI-compatible host, configured from `.env`. Unavailable modes say which
+  variables to set.
+- "Retry in <paid mode>" on the latest answer after a local model fails.
+- Bring-your-own MCP servers (Settings → Your MCP servers): Streamable HTTP only; the owner reviews
+  every tool's description and annotations before approving; the approved tool list is fingerprinted
+  and a server whose tools change is switched off until re-approved; non-read-only tools ask first
+  unless the server is trusted; a new Integrations agent is the only one that sees them.
 
 ## [0.5.0] - 2026-11-28
 
