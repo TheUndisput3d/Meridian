@@ -24,6 +24,7 @@ from meridian.google.workspace import router as workspace_router
 from meridian.integrations.routes import router as integrations_router
 from meridian.knowledge.embeddings import build_embedder, build_reranker
 from meridian.knowledge.routes import router as documents_router
+from meridian.llm.usage import router as usage_router
 from meridian.mcp_host.hub_client import HubClient
 from meridian.memory.routes import router as memory_router
 from meridian.notifications.routes import router as notifications_router
@@ -93,6 +94,7 @@ def create_app(
     app.include_router(memory_router)
     app.include_router(documents_router)
     app.include_router(integrations_router)
+    app.include_router(usage_router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:
