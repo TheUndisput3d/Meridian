@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import yaml
 
@@ -158,11 +158,49 @@ class Catalog:
     def statuses(self, env: Mapping[str, str]) -> list[ModeStatus]:
         return [self.status(m, env) for m in self.modes.values()]
 
+    def with_overrides(self, overrides: Mapping[str, Mapping[str, str]]) -> Catalog:
+        """The catalogue with the owner's per-role model choices applied ({mode: {role: model}}).
+
+        Unknown modes, roles or models (e.g. removed from models.yaml since) are ignored. Effort settings
+        only carry over when the new model has the same provider, since effort means different things
+        to different APIs. Strategy and paid are recomputed exactly as for configured modes.
+        """
+        modes = dict(self.modes)
+        for mode_id, choices in overrides.items():
+            mode = modes.get(mode_id)
+            if mode is None:
+                continue
+            roles = dict(mode.roles)
+            for name, model_id in choices.items():
+                if name not in ROLES or model_id not in self.models:
+                    continue
+                role = cast(Role, name)
+                model = self.models[model_id]
+                old = roles[role]
+                effort = old.effort if old.model.provider.name == model.provider.name else None
+                roles[role] = RoleBinding(model, effort)
+            if roles != mode.roles:
+                modes[mode_id] = _mode(mode.id, mode.label, mode.group, mode.description, roles)
+        return Catalog(self.providers, self.models, modes, self.default_order)
+
     def default_mode(self, env: Mapping[str, str]) -> Mode:
         for mode_id in self.default_order:
             if mode_id in self.modes and self.status(self.modes[mode_id], env).available:
                 return self.modes[mode_id]
         raise LookupError("No model mode is available; configure a provider in .env")
+
+
+def _mode(mode_id: str, label: str, group: str, description: str, roles: dict[Role, RoleBinding]) -> Mode:
+    weak = any(b.model.capabilities.tool_calling == "weak" for b in roles.values())
+    return Mode(
+        id=mode_id,
+        label=label,
+        group=group,
+        description=description,
+        roles=roles,
+        strategy="scaffolded" if weak else "agentic",
+        paid=any(b.model.provider.paid for b in roles.values()),
+    )
 
 
 def _price(raw: dict[str, Any]) -> Price:
@@ -260,16 +298,7 @@ def load_catalog(config_dir: Path, env: Mapping[str, str] | None = None) -> Cata
             if model_id not in models:
                 raise ValueError(f"Mode {mode_id} uses unknown model {model_id}")
             roles[role] = RoleBinding(models[model_id], efforts.get(role))
-        weak = any(b.model.capabilities.tool_calling == "weak" for b in roles.values())
-        modes[mode_id] = Mode(
-            id=mode_id,
-            label=raw["label"],
-            group=raw["group"],
-            description=raw.get("description", ""),
-            roles=roles,
-            strategy="scaffolded" if weak else "agentic",
-            paid=any(b.model.provider.paid for b in roles.values()),
-        )
+        modes[mode_id] = _mode(mode_id, raw["label"], raw["group"], raw.get("description", ""), roles)
     return Catalog(providers, models, modes, list(modes_raw.get("default_order") or []))
 
 

@@ -14,6 +14,7 @@ from meridian.conversations.service import ModeUnavailableError, resolve_mode, s
 from meridian.core.db import Database
 from meridian.core.jobs import ClaimedJob
 from meridian.core.logging import get_logger
+from meridian.llm.overrides import effective_catalog
 from meridian.notifications.service import notify
 from meridian.settings import Settings
 
@@ -35,8 +36,10 @@ class DailyBrief:
         await self.start()
 
     async def start(self) -> Conversation | None:
+        async with self.db.session() as session:
+            catalog = await effective_catalog(session)
         try:
-            mode_id = resolve_mode(self.settings, None)
+            mode_id = resolve_mode(self.settings, None, catalog=catalog)
         except ModeUnavailableError as error:
             log.warning("brief.skipped", reason=error.title)
             return None

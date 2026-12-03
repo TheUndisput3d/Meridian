@@ -26,6 +26,7 @@ from meridian.core.db import Database
 from meridian.core.jobs import ClaimedJob
 from meridian.core.logging import get_logger
 from meridian.core.worker import PermanentJobError
+from meridian.llm import overrides
 from meridian.llm.adapters.base import Adapter
 from meridian.llm.budget import BudgetExceededError, Caps, LedgerMeter
 from meridian.llm.catalog import Catalog, Mode
@@ -168,13 +169,15 @@ class AgentRunner:
         proposals: list[str],
         contexts: list[RunContext] | None = None,
     ) -> None:
-        mode = self.catalog.mode(mode_id)
+        async with self.db.session() as session:
+            catalog = self.catalog.with_overrides(await overrides.load(session))
+        mode = catalog.mode(mode_id)
         history, user_text = await self._history(conversation_id, user_message_id)
         caps = Caps(
             self.settings.budget_per_run_usd, self.settings.budget_daily_usd, self.settings.budget_monthly_usd
         )
         gateway = Gateway(
-            self.catalog,
+            catalog,
             mode,
             env=self.env,
             allow_paid=self.settings.allow_paid_models,

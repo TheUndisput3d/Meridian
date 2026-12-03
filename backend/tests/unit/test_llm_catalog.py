@@ -133,3 +133,34 @@ def test_hybrid_modes_plan_with_a_paid_model_and_read_locally() -> None:
         assert mode.paid
     status = cat.status(cat.mode("hybrid-claude"), {})
     assert status.reason == "Add ANTHROPIC_API_KEY to .env to use this mode."
+
+
+def test_overrides_swap_role_models_and_recompute_paid_and_strategy() -> None:
+    base = catalog()
+    changed = base.with_overrides({"open-local": {"reviewer": "claude-haiku-5-5"}})
+    mode = changed.mode("open-local")
+    assert mode.roles["reviewer"].model.id == "claude-haiku-5-5"
+    assert mode.roles["orchestrator"].model.id == "qwen3:4b-instruct"
+    assert mode.paid is True  # now spends money, so the budget and paid gating apply
+    assert mode.strategy == base.mode("open-local").strategy
+    assert base.mode("open-local").paid is False  # the configured catalogue is untouched
+
+
+def test_overrides_keep_effort_only_within_a_provider() -> None:
+    changed = catalog().with_overrides(
+        {"claude-balanced": {"orchestrator": "claude-opus-5-5", "reviewer": "qwen3:4b-instruct"}}
+    )
+    mode = changed.mode("claude-balanced")
+    assert mode.roles["orchestrator"].effort == catalog().mode("claude-balanced").roles["orchestrator"].effort
+    assert mode.roles["reviewer"].effort is None
+
+
+def test_overrides_ignore_unknown_modes_roles_and_models() -> None:
+    base = catalog()
+    changed = base.with_overrides(
+        {
+            "nope": {"reviewer": "claude-haiku-5-5"},
+            "open-local": {"boss": "claude-haiku-5-5", "reviewer": "gone"},
+        }
+    )
+    assert changed.modes == base.modes
