@@ -7,6 +7,7 @@ import { useConnectGoogle, useDisconnectGoogle, useGoogleStatus } from "@/featur
 import { PageHeader } from "@/features/google/page-header";
 import type { GoogleStatus } from "@/features/google/types";
 import { IntegrationsSection } from "@/features/integrations/integrations-section";
+import { ModelsSection } from "@/features/models/models-section";
 import { UsageSection } from "@/features/usage/usage-section";
 import { cn } from "@/lib/utils";
 
@@ -186,6 +187,9 @@ export function SettingsPage({ search = {}, onSeen }: { search?: SettingsSearch;
         ) : (
           <p className="text-sm text-danger">Could not load the connection status.</p>
         )}
+        <div className="pt-4">
+          <ModelsSection />
+        </div>
         <div className="pt-4">
           <UsageSection />
         </div>
