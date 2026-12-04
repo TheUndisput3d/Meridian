@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     mcp_hub_url: str = "http://mcp-hub:8100"
     mcp_service_token: SecretStr | None = None
 
+    # Serve Meridian's read-only tools at /api/mcp for other MCP clients (personal access tokens).
+    external_mcp_enabled: bool = False
+
     # Spending caps for paid model providers (USD). Enforced before every paid call.
     budget_per_run_usd: Decimal = Decimal("0.50")
     budget_daily_usd: Decimal = Decimal("2.00")
