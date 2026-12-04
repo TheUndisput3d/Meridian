@@ -37,6 +37,7 @@ function renderSettings(status: Partial<GoogleStatus>, extra: Record<string, () 
     const url = typeof input === "string" ? input : (input as Request).url;
     if (url === "/api/google/status") return json({ ...base, ...status });
     if (url === "/api/integrations" && !extra[url]) return json([]);
+    if (url === "/api/tokens" && !extra[url]) return json({ enabled: false, url: "", tokens: [] });
     if (url === "/api/models" && !extra[url]) return json({ models: [], modes: [] });
     if (url === "/api/usage" && !extra[url])
       return json({ today: ZERO, month: ZERO, per_run_cap_usd: "0.50", days: [], models: [] });
