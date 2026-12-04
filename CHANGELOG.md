@@ -19,6 +19,11 @@ All notable changes to this project are documented here. The format follows
   every tool's description and annotations before approving; the approved tool list is fingerprinted
   and a server whose tools change is switched off until re-approved; non-read-only tools ask first
   unless the server is trusted; a new Integrations agent is the only one that sees them.
+- Per-role model overrides (Settings → Models per role), applied wherever a mode is resolved; a mode
+  with any paid model becomes paid.
+- Usage page: spend against the daily and monthly caps, 30 days of calls, per-model totals.
+- Optional external MCP endpoint (`EXTERNAL_MCP_ENABLED`) serving the read-only first-party tools to
+  other MCP clients with personal access tokens (hashed, revocable).
 
 ## [0.5.0] - 2026-11-28
 

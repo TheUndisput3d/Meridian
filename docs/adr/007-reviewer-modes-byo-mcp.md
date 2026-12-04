@@ -50,11 +50,27 @@ mode is configured.
   fails. If the outcome is unknown, the proposal is left for the owner to check instead of being
   re-sent.
 
+**Per-role overrides are a derived catalogue.** The owner's choices are stored per mode and role and
+applied wherever a mode is resolved (the mode list, sending and retrying, the daily brief, runs), so
+availability, the paid flag, budgets and strategy always describe the models that will actually run.
+Effort settings carry over only within a provider. Saving refuses models whose provider isn't set up.
+
+**The external endpoint is read-only by construction.** `/api/mcp` is off unless
+`EXTERNAL_MCP_ENABLED=true`. It lists and accepts only tools annotated read-only from first-party
+servers that run over HTTP or in-process, so no process is spawned in the API and nothing that sends,
+books or remembers is reachable from outside. Approval cards remain the only way to act. Requests need a
+personal access token: shown once, stored as SHA-256, revocable, last use recorded. The owner's session
+cookie is not accepted, so a page in the browser can't use the endpoint. MCP's OAuth flow would need an
+authorization server Meridian doesn't have; bearer tokens are what Claude Code's `--header` supports.
+
 ## Consequences
 
 - No local stdio servers: running the official filesystem server, for example, needs an HTTP
   wrapper or a sidecar container. That is the price of never executing owner-supplied commands
   in the worker.
 - A server that changes its tools often has to be re-approved often. That is the intent.
+- Tools reached through the external endpoint return other people's text (emails, pages) to another
+  model with no Meridian wrapper; the server's instructions say to treat it as data, and the reading
+  client has no write tools from Meridian to misuse.
 - The reviewer adds one model call per proposal (about 4 s on the local 4B model). It runs only when
   something is proposed.
