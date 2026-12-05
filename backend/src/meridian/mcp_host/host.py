@@ -16,6 +16,7 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 from mcp.types import CallToolResult, Tool
 
 from meridian.core.logging import get_logger
+from meridian.mcp_host.fingerprint import fingerprint
 from meridian.mcp_host.policy import Decision, decide
 from meridian.mcp_host.registry import ServerConfig
 
@@ -57,6 +58,8 @@ class MCPHost:
         self._clients: dict[str, Client] = {}
         self._tools: dict[str, list[HostedTool]] = {}
         self.unavailable: dict[str, str] = {}
+        # Bring-your-own servers whose tools no longer match what the owner approved.
+        self.changed: set[str] = set()
 
     async def __aenter__(self) -> Self:
         await self._stack.__aenter__()
@@ -68,6 +71,11 @@ class MCPHost:
             except Exception as error:  # a broken server must not take the run down with it
                 self.unavailable[server.name] = f"{type(error).__name__}: {error}"
                 log.warning("mcp.server_unavailable", server=server.name, error=self.unavailable[server.name])
+                continue
+            if server.approved_fingerprint and fingerprint(listed.tools) != server.approved_fingerprint:
+                self.unavailable[server.name] = "its tools changed since the owner approved them"
+                self.changed.add(server.name)
+                log.warning("mcp.server_tools_changed", server=server.name)
                 continue
             self._clients[server.name] = client
             self._tools[server.name] = [HostedTool(server, t, decide(server, t)) for t in listed.tools]
@@ -87,11 +95,9 @@ class MCPHost:
             )
         if server.transport == "stdio":
             return Client(StdioServerParameters(command=server.command, args=list(server.args)))
-        headers = (
-            {"Authorization": f"Bearer {self._service_token}"}
-            if server.service_auth and self._service_token
-            else {}
-        )
+        headers = dict(server.headers)
+        if server.service_auth and self._service_token:
+            headers["Authorization"] = f"Bearer {self._service_token}"
         http = create_mcp_http_client(headers=headers)
         self._stack.push_async_callback(http.aclose)
         return Client(streamable_http_client(server.url, http_client=http))

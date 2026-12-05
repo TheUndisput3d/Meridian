@@ -77,6 +77,8 @@ services:
       # Without it, outward actions (send, book) are refused; reads still work.
       APPROVAL_SIGNING_KEY: ${APPROVAL_SIGNING_KEY:-}
       SEARXNG_URL: http://searxng:8080
+      # Optional: Tavily for web search (SearXNG becomes the fallback). Free plan: 1,000 searches/month.
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       LOG_JSON: "true"
     depends_on:
       migrate:

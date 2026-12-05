@@ -110,9 +110,12 @@ function Proposals({ proposals }: { proposals: Proposal[] }) {
 export function AssistantMessage({
   message,
   proposals = [],
+  retry,
 }: {
   message: ChatMessage;
   proposals?: Proposal[];
+  /** Offered after a failed local answer: run the same message in a paid mode. */
+  retry?: { label: string; onRetry: () => void; pending: boolean };
 }) {
   const { meta, content } = message;
   return (
@@ -125,6 +128,12 @@ export function AssistantMessage({
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <OctagonX className="size-4" /> Stopped
         </p>
+      )}
+      {retry && (
+        <Button variant="secondary" size="sm" onClick={retry.onRetry} disabled={retry.pending}>
+          <RotateCw className="size-3.5" />
+          Retry in {retry.label}
+        </Button>
       )}
       <MessageFooter meta={meta} content={content} />
     </AssistantFrame>

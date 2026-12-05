@@ -18,9 +18,9 @@ from meridian.actions.proposals import ProposalOut
 from meridian.api.deps import AppSettings, CurrentUser, DbSession
 from meridian.conversations.events import EventHub, Subscription, events_after
 from meridian.conversations.models import RUN_TERMINAL, ChatMessage, Conversation, Run
-from meridian.conversations.service import ModeUnavailableError, resolve_mode, start_turn
+from meridian.conversations.service import ModeUnavailableError, resolve_mode, retry_turn, start_turn
 from meridian.core.errors import AppError
-from meridian.llm.catalog import get_catalog
+from meridian.llm.overrides import effective_catalog
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -113,8 +113,8 @@ def _run(r: Run) -> RunOut:
 
 
 @router.get("/modes", response_model=ModesOut)
-async def list_modes(_: CurrentUser, settings: AppSettings) -> ModesOut:
-    catalog = get_catalog()
+async def list_modes(_: CurrentUser, settings: AppSettings, db: DbSession) -> ModesOut:
+    catalog = await effective_catalog(db)
     env = settings.provider_env()
     try:
         default: str | None = catalog.default_mode(env).id
@@ -191,28 +191,68 @@ async def delete_conversation(conversation_id: uuid.UUID, _: CurrentUser, db: Db
     await db.execute(delete(Conversation).where(Conversation.id == conversation_id))
 
 
+async def _busy(db: DbSession, conversation_id: uuid.UUID) -> bool:
+    run_id = await db.scalar(
+        select(Run.id)
+        .where(Run.conversation_id == conversation_id, Run.status.in_(["queued", "running"]))
+        .limit(1)
+    )
+    return run_id is not None
+
+
 @router.post("/conversations/{conversation_id}/messages", response_model=SendResult, status_code=202)
 async def send_message(
     conversation_id: uuid.UUID, body: SendMessage, _: CurrentUser, db: DbSession, settings: AppSettings
 ) -> SendResult:
     conversation = await _get_conversation(db, conversation_id)
-    busy = await db.scalar(
-        select(Run.id)
-        .where(Run.conversation_id == conversation_id, Run.status.in_(["queued", "running"]))
-        .limit(1)
-    )
-    if busy:
+    if await _busy(db, conversation_id):
         raise AppError(
             409, "Still working on the previous message", "Wait for it to finish or stop it first."
         )
 
     try:
-        mode_id = resolve_mode(settings, body.mode_id, conversation.mode_id)
+        mode_id = resolve_mode(settings, body.mode_id, conversation.mode_id, await effective_catalog(db))
     except ModeUnavailableError as error:
         raise AppError(error.status, error.title, error.detail) from None
     message, run = await start_turn(db, conversation, body.content, mode_id)
     await db.refresh(message)
     return SendResult(message=_msg(message), run=_run(run))
+
+
+class RetryTurn(BaseModel):
+    mode_id: str
+
+
+@router.post(
+    "/conversations/{conversation_id}/messages/{message_id}/retry", response_model=RunOut, status_code=202
+)
+async def retry_message(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    body: RetryTurn,
+    _: CurrentUser,
+    db: DbSession,
+    settings: AppSettings,
+) -> RunOut:
+    """Answer the latest user message again in another mode."""
+    conversation = await _get_conversation(db, conversation_id)
+    latest = await db.scalar(
+        select(ChatMessage)
+        .where(ChatMessage.conversation_id == conversation_id, ChatMessage.role == "user")
+        .order_by(ChatMessage.created_at.desc())
+        .limit(1)
+    )
+    if latest is None or latest.id != message_id:
+        raise AppError(409, "Only the latest message can be retried")
+    if await _busy(db, conversation_id):
+        raise AppError(
+            409, "Still working on the previous message", "Wait for it to finish or stop it first."
+        )
+    try:
+        mode_id = resolve_mode(settings, body.mode_id, conversation.mode_id, await effective_catalog(db))
+    except ModeUnavailableError as error:
+        raise AppError(error.status, error.title, error.detail) from None
+    return _run(await retry_turn(db, conversation, latest, mode_id))
 
 
 @router.post("/runs/{run_id}/cancel", response_model=RunOut)

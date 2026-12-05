@@ -17,6 +17,8 @@ class RunScope:
     run_id: uuid.UUID
     conversation_id: uuid.UUID
     emit: Callable[[str, dict[str, Any]], Awaitable[None]]
+    # Reviews a proposal before it is saved: (Proposal, NewProposal) -> list of ReviewFlag.
+    review: Callable[[Any, Any], Awaitable[list[Any]]] | None = None
 
 
 @dataclass(frozen=True)

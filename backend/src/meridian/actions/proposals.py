@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.actions.models import Proposal
+from meridian.actions.review import ReviewFlag
 from meridian.core import jobs
 from meridian.core.models import utcnow
 from meridian.google.mime import InvalidMessage, check_address
@@ -95,6 +96,7 @@ class ProposalOut(BaseModel):
     context: dict[str, Any]
     untrusted_origin: bool
     origin_note: str
+    review: list[ReviewFlag] = []
     status: Literal[
         "pending", "approved", "executing", "succeeded", "failed", "unknown", "rejected", "expired"
     ]
@@ -120,6 +122,10 @@ class NewProposal:
     run_id: uuid.UUID | None = None
     untrusted_sources: set[str] = field(default_factory=set)
     context: dict[str, Any] = field(default_factory=dict)
+    # Email addresses seen in this run: from the owner, memory or trusted tools, and only in
+    # content written by others (for the reviewer's recipient check).
+    known_addresses: set[str] = field(default_factory=set)
+    untrusted_addresses: set[str] = field(default_factory=set)
 
 
 def build(new: NewProposal) -> Proposal:
@@ -142,6 +148,7 @@ def build(new: NewProposal) -> Proposal:
         untrusted_origin=bool(sources),
         origin_note=f"Drafted after reading content from {', '.join(sources)}." if sources else "",
         status="pending",
+        review=[],
     )
 
 

@@ -6,6 +6,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { useConnectGoogle, useDisconnectGoogle, useGoogleStatus } from "@/features/google/api";
 import { PageHeader } from "@/features/google/page-header";
 import type { GoogleStatus } from "@/features/google/types";
+import { IntegrationsSection } from "@/features/integrations/integrations-section";
+import { ModelsSection } from "@/features/models/models-section";
+import { TokensSection } from "@/features/tokens/tokens-section";
+import { UsageSection } from "@/features/usage/usage-section";
 import { cn } from "@/lib/utils";
 
 const SCOPE_LABELS: Record<string, string> = {
@@ -184,6 +188,18 @@ export function SettingsPage({ search = {}, onSeen }: { search?: SettingsSearch;
         ) : (
           <p className="text-sm text-danger">Could not load the connection status.</p>
         )}
+        <div className="pt-4">
+          <ModelsSection />
+        </div>
+        <div className="pt-4">
+          <UsageSection />
+        </div>
+        <div className="pt-4">
+          <IntegrationsSection />
+        </div>
+        <div className="pt-4">
+          <TokensSection />
+        </div>
       </div>
     </div>
   );

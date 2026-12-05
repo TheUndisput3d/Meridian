@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
+Milestone M6: reviewer, more modes, bring-your-own MCP servers.
+
+### Added
+- Reviewer: every proposal gets code checks (recipients seen only in others' content or nowhere,
+  mass email, past, weekend or out-of-hours events) and a review by the mode's reviewer model;
+  notes show on the approval card.
+- Tavily as a web search backend when `TAVILY_API_KEY` is set, with SearXNG as the fallback.
+- Hybrid modes (Claude or OpenAI for planning and writing, local Qwen for reading) and Open
+  (hosted) for any OpenAI-compatible host, configured from `.env`. Unavailable modes say which
+  variables to set.
+- "Retry in <paid mode>" on the latest answer after a local model fails.
+- Bring-your-own MCP servers (Settings → Your MCP servers): Streamable HTTP only; the owner reviews
+  every tool's description and annotations before approving; the approved tool list is fingerprinted
+  and a server whose tools change is switched off until re-approved; non-read-only tools ask first
+  unless the server is trusted; a new Integrations agent is the only one that sees them.
+- Per-role model overrides (Settings → Models per role), applied wherever a mode is resolved; a mode
+  with any paid model becomes paid.
+- Usage page: spend against the daily and monthly caps, 30 days of calls, per-model totals.
+- Optional external MCP endpoint (`EXTERNAL_MCP_ENABLED`) serving the read-only first-party tools to
+  other MCP clients with personal access tokens (hashed, revocable).
+
 ## [0.5.0] - 2026-11-28
 
 Milestone M5: memory, documents and web research.

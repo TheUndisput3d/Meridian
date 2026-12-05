@@ -19,6 +19,7 @@ from meridian.mcp_host.toolbox import MCPToolBox
 ReadinessChecks = Mapping[str, Callable[[], Awaitable[bool]]]
 
 ASSIGNMENTS = {name: spec.servers for name, spec in SPECIALISTS.items()}
+INTEGRATIONS_AGENT = "integrations"
 
 
 async def ready_servers(servers: list[ServerConfig], checks: ReadinessChecks) -> list[ServerConfig]:
@@ -43,16 +44,26 @@ def mcp_toolbox_factory(
     checks: ReadinessChecks,
     actions: Callable[[RunScope], ActionSink] | None = None,
     internal: Mapping[str, MCPServer] | None = None,
+    extra_servers: Callable[[], Awaitable[list[ServerConfig]]] | None = None,
+    on_changed: Callable[[set[str]], Awaitable[None]] | None = None,
 ) -> Callable[[RunScope], AbstractAsyncContextManager[ToolBox]]:
     """``actions`` makes the run's action sink; without it, tools needing approval are not offered.
-    ``internal`` provides the in-process servers (``transport: internal``) by name."""
+    ``internal`` provides the in-process servers (``transport: internal``) by name.
+    ``extra_servers`` loads the owner's bring-your-own servers for each run (all go to the
+    Integrations agent); ``on_changed`` hears about those whose tools no longer match the approval."""
     servers = load_servers(config, env)
 
     @asynccontextmanager
     async def open_toolbox(scope: RunScope) -> AsyncIterator[ToolBox]:
+        extra = await extra_servers() if extra_servers else []
+        assignments = {**ASSIGNMENTS, INTEGRATIONS_AGENT: tuple(s.name for s in extra)}
         async with MCPHost(
-            await ready_servers(servers, checks), service_token=service_token, in_process=dict(internal or {})
+            await ready_servers(servers, checks) + extra,
+            service_token=service_token,
+            in_process=dict(internal or {}),
         ) as host:
-            yield MCPToolBox(host, ASSIGNMENTS, actions=actions(scope) if actions else None)
+            if host.changed and on_changed:
+                await on_changed(set(host.changed))
+            yield MCPToolBox(host, assignments, actions=actions(scope) if actions else None)
 
     return open_toolbox

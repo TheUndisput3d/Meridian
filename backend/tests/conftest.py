@@ -60,7 +60,8 @@ async def clean_database(database):
             text(
                 "TRUNCATE users, sessions, usage_ledger, jobs, conversations, google_accounts, "
                 "notifications, proposals, action_log, followups, schedule_runs, "
-                "profile, contact_aliases, facts, documents "
+                "profile, contact_aliases, facts, documents, mcp_integrations, role_overrides, "
+                "personal_tokens "
                 "RESTART IDENTITY CASCADE"
             )
         )

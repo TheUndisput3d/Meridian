@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.conversations.models import ChatMessage, Conversation, Run
 from meridian.core import jobs
-from meridian.llm.catalog import get_catalog
+from meridian.llm.catalog import Catalog, get_catalog
 from meridian.settings import Settings
 
 AGENT_RUN_JOB = "agent.run"
@@ -18,9 +18,14 @@ class ModeUnavailableError(Exception):
         self.status, self.title, self.detail = status, title, detail
 
 
-def resolve_mode(settings: Settings, requested: str | None, current: str | None = None) -> str:
-    """The mode to run in: the one asked for, else the conversation's, else the default for the keys set."""
-    catalog = get_catalog()
+def resolve_mode(
+    settings: Settings, requested: str | None, current: str | None = None, catalog: Catalog | None = None
+) -> str:
+    """The mode to run in: the one asked for, else the conversation's, else the default for the keys set.
+
+    Pass the catalogue with the owner's role overrides (llm.overrides.effective_catalog) so availability
+    reflects the models that will actually run."""
+    catalog = catalog or get_catalog()
     env = settings.provider_env()
     mode_id = requested or current
     if mode_id is None:
@@ -60,3 +65,20 @@ async def start_turn(
     await jobs.enqueue(session, AGENT_RUN_JOB, {"run_id": str(run.id)}, max_attempts=2)
     await session.flush()
     return message, run
+
+
+async def retry_turn(
+    session: AsyncSession, conversation: Conversation, message: ChatMessage, mode_id: str
+) -> Run:
+    """Answer the same user message again in another mode (e.g. a paid one after a local failure).
+
+    The new run's history ends before this message, so the failed answer is not fed back in.
+    """
+    run = Run(conversation_id=conversation.id, user_message_id=message.id, mode_id=mode_id, status="queued")
+    session.add(run)
+    await session.flush()
+    message.run_id = run.id
+    conversation.mode_id = mode_id
+    await jobs.enqueue(session, AGENT_RUN_JOB, {"run_id": str(run.id)}, max_attempts=2)
+    await session.flush()
+    return run

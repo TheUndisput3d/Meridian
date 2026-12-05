@@ -28,6 +28,9 @@ class DbActionSink:
     async def propose(self, new: NewProposal) -> ProposalOut:
         new.run_id, new.conversation_id = self.scope.run_id, self.scope.conversation_id
         proposal = build(new)
+        if self.scope.review is not None:
+            flags = await self.scope.review(proposal, new)
+            proposal.review = [f.model_dump() for f in flags]
         async with self.db.session() as session:
             session.add(proposal)
             await session.flush()

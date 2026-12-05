@@ -25,6 +25,8 @@ export type Proposal = {
   context: Record<string, unknown>;
   untrusted_origin: boolean;
   origin_note: string;
+  /** Notes from the reviewer: code checks and the reviewer model. */
+  review?: ReviewFlag[];
   status: ProposalStatus;
   result: Record<string, unknown> | null;
   error: string | null;
@@ -49,3 +51,5 @@ export type ActionEntry = {
 };
 
 export const IN_FLIGHT: ProposalStatus[] = ["approved", "executing", "unknown"];
+
+export type ReviewFlag = { level: "warn" | "info"; text: string; by: "check" | "reviewer" };

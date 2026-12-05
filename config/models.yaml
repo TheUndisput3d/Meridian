@@ -16,6 +16,9 @@
 # model:      the provider's name for it, when it differs from the catalogue id.
 # fallback:   catalogue id to retry on when this model's host fails before answering (GPU out of
 #             memory, driver error, host down). Skipped if the fallback's provider isn't configured.
+# model_env / price_env / tool_calling_env: a model chosen in .env instead of here (the host's
+#             model name; "input/output" USD per million tokens; strong|weak). Modes using it stay
+#             unavailable until model_env and price_env are set: Meridian never guesses a price.
 
 providers:
   anthropic:
@@ -37,13 +40,14 @@ providers:
     kind: openai_compat
     base_url_env: OLLAMA_CPU_BASE_URL
     paid: false
-  # Any OpenAI-compatible host (OpenRouter, Groq, Together, vLLM, Gemini's OpenAI endpoint...).
-  # Uncomment, set the key in .env, and add models below with their real prices.
-  # openrouter:
-  #   kind: openai_compat
-  #   base_url: https://openrouter.ai/api/v1
-  #   credential_env: [OPENROUTER_API_KEY]
-  #   paid: true
+  # Any OpenAI-compatible host for open-weight (or other) models: OpenRouter by default; Groq,
+  # Together, DeepInfra, a vLLM server or Gemini's OpenAI endpoint via OPEN_HOSTED_BASE_URL.
+  open-hosted:
+    kind: openai_compat
+    base_url_env: OPEN_HOSTED_BASE_URL
+    default_base_url: https://openrouter.ai/api/v1
+    credential_env: [OPEN_HOSTED_API_KEY]
+    paid: true
 
 models:
   claude-opus-5-5:
@@ -105,3 +109,11 @@ models:
     price: {input: 0, output: 0}
     capabilities: {tool_calling: weak, json_schema: true, parallel_tools: false, web_search: false}
     extra_body: {reasoning_effort: none}
+  open-hosted:
+    provider: open-hosted
+    label: Open model (hosted)
+    model_env: OPEN_HOSTED_MODEL          # e.g. the host's id for a Qwen3 235B or Llama 70B class model
+    price_env: OPEN_HOSTED_PRICE          # e.g. "0.20/0.60", from the host's pricing page
+    tool_calling_env: OPEN_HOSTED_TOOL_CALLING
+    price: {input: 0, output: 0}          # replaced by OPEN_HOSTED_PRICE
+    capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: false}

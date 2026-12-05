@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProposalCard } from "./proposal-card";
@@ -104,6 +104,30 @@ describe("ProposalCard", () => {
       () => json(email),
     );
     expect(screen.getByText(/check the recipients and wording/)).toBeInTheDocument();
+  });
+
+  it("shows the reviewer's notes, and says when they were about Meridian's draft", () => {
+    const review = [
+      {
+        level: "warn" as const,
+        text: "x@evil.example only appeared in content from gmail.",
+        by: "check" as const,
+      },
+      { level: "info" as const, text: "The list has no links.", by: "reviewer" as const },
+    ];
+    renderCard({ ...email, review }, () => json(email));
+    const notes = screen.getByRole("region", { name: "Reviewer notes" });
+    expect(notes).toHaveTextContent("Reviewer notes");
+    expect(notes).toHaveTextContent("x@evil.example only appeared");
+    expect(notes).toHaveTextContent("The list has no links. (reviewer model)");
+    cleanup();
+    renderCard({ ...email, review, version: 2 }, () => json(email));
+    expect(screen.getByText("Reviewer notes on Meridian's draft")).toBeInTheDocument();
+  });
+
+  it("shows no notes section when the reviewer found nothing", () => {
+    renderCard({ ...email, review: [] }, () => json(email));
+    expect(screen.queryByRole("region", { name: "Reviewer notes" })).not.toBeInTheDocument();
   });
 
   it("shows a rescheduled event as before and after", () => {

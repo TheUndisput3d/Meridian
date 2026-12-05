@@ -147,3 +147,54 @@ async def test_cancel_marks_the_run(authed_client, clean_database) -> None:
 
 async def test_unknown_run_is_404(authed_client) -> None:
     assert (await authed_client.get(f"/api/runs/{uuid.uuid4()}/events")).status_code == 404
+
+
+async def test_the_latest_message_can_be_retried_in_another_mode(
+    authed_client, clean_database, monkeypatch
+) -> None:
+    conversation_id = await new_conversation(authed_client)
+    sent = (
+        await authed_client.post(
+            f"/api/conversations/{conversation_id}/messages", json={"content": "Plan my week"}
+        )
+    ).json()
+    first_run, message_id = uuid.UUID(sent["run"]["id"]), sent["message"]["id"]
+    url = f"/api/conversations/{conversation_id}/messages/{message_id}/retry"
+
+    busy = await authed_client.post(url, json={"mode_id": "open-local"})
+    assert busy.status_code == 409  # the first run is still queued
+    await finish(clean_database, first_run, "failed")
+
+    locked = await authed_client.post(url, json={"mode_id": "claude-balanced"})
+    assert locked.status_code == 422  # no Anthropic key: the mode is unavailable
+    assert "ANTHROPIC_API_KEY" in locked.json()["detail"]
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    retried = await authed_client.post(url, json={"mode_id": "claude-balanced"})
+    assert retried.status_code == 202, retried.text
+    assert retried.json()["mode_id"] == "claude-balanced"
+
+    detail = (await authed_client.get(f"/api/conversations/{conversation_id}")).json()
+    assert [m["role"] for m in detail["messages"]] == ["user"]  # no duplicate user message
+    assert detail["messages"][0]["run_id"] == retried.json()["id"]
+    assert detail["mode_id"] == "claude-balanced"
+    async with clean_database.session() as session:
+        runs = (await session.scalars(select(Run).where(Run.user_message_id == uuid.UUID(message_id)))).all()
+    assert len(runs) == 2
+
+
+async def test_only_the_latest_message_can_be_retried(authed_client, clean_database) -> None:
+    conversation_id = await new_conversation(authed_client)
+    first = (
+        await authed_client.post(f"/api/conversations/{conversation_id}/messages", json={"content": "one"})
+    ).json()
+    await finish(clean_database, uuid.UUID(first["run"]["id"]))
+    second = (
+        await authed_client.post(f"/api/conversations/{conversation_id}/messages", json={"content": "two"})
+    ).json()
+    await finish(clean_database, uuid.UUID(second["run"]["id"]))
+    stale = await authed_client.post(
+        f"/api/conversations/{conversation_id}/messages/{first['message']['id']}/retry",
+        json={"mode_id": "open-local"},
+    )
+    assert stale.status_code == 409
+    assert "latest" in stale.json()["title"]

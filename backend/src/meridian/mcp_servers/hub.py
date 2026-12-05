@@ -38,7 +38,7 @@ from meridian.mcp_servers.calendar import build_calendar_server
 from meridian.mcp_servers.common import GoogleSource
 from meridian.mcp_servers.contacts import build_contacts_server
 from meridian.mcp_servers.gmail import build_gmail_server
-from meridian.mcp_servers.search import SearchBackend, SearxngBackend, build_search_server
+from meridian.mcp_servers.search import SearchBackend, build_search_server, search_backend
 from meridian.mcp_servers.tasks import build_tasks_server
 
 log = get_logger(__name__)
@@ -54,7 +54,9 @@ class HubSettings(BaseSettings):
     google_mode: Literal["demo", "real"] = "real"
     # Verifies the owner's approval of outward actions (shared with the API and worker only).
     approval_signing_key: SecretStr | None = None
-    # SearXNG for the search server (open modes' web search); empty leaves web search out.
+    # Web search backends: Tavily when it has a key (SearXNG then becomes the fallback), and SearXNG.
+    # With neither, the search server is left out.
+    tavily_api_key: SecretStr | None = None
     searxng_url: str = ""
     # Where to ask for Google access tokens in real mode.
     api_url: str = "http://api:8000"
@@ -146,7 +148,8 @@ class BearerAuth:
 def create_hub(settings: HubSettings, servers: dict[str, MCPServer] | None = None) -> ASGIApp:
     if servers is None:
         key = settings.approval_signing_key.get_secret_value() if settings.approval_signing_key else None
-        search = SearxngBackend(settings.searxng_url) if settings.searxng_url else None
+        tavily = settings.tavily_api_key.get_secret_value() if settings.tavily_api_key else ""
+        search = search_backend(tavily, settings.searxng_url)
         servers = build_servers(google_source(settings), ApprovalVerifier(key), search)
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True, allowed_hosts=settings.mcp_allowed_hosts, allowed_origins=[]

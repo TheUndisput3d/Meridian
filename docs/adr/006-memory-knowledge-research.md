@@ -54,6 +54,11 @@ reachable only on the compose network. Open modes can research with no API key, 
 URLs and trimmed. They are untrusted content, so an email drafted from them is flagged on the
 approval card. Paid modes can still use the provider's own web search.
 
+*Amended in M6:* with `TAVILY_API_KEY` set, the same server searches with Tavily (basic depth, 1
+credit per search), which returns cleaner, agent-oriented snippets. SearXNG stays as the keyless
+default and takes over when Tavily fails (plan or rate limit, outage). Queries then go to Tavily, a
+third party, which `.env.example` states.
+
 **Small models get guard rails in code, not just prompts.** Live runs on Qwen3 4B showed the
 planner giving email steps to the memory agent, dropping the email step, the mail agent stopping
 at "ready to send", and answers claiming a card that didn't exist. Each case is now caught in code:

@@ -8,13 +8,12 @@ your own Gmail and Google Calendar after you approve it with one click.
 It runs at full strength on Claude or OpenAI models, or entirely on open-source models (local via Ollama,
 or hosted) when you'd rather not pay, with an accuracy trade-off measured by its own eval harness.
 
-> **Status: early development (milestone M4 of 8, v0.4.0).** The agents read your Gmail, Calendar,
-> Contacts and Tasks through MCP servers. After you approve each action with a click, they send email and
-> book, move or cancel meetings. They find free times and email the options, watch for the reply and
-> prepare the booking. Memory, documents and web research come next; see the [roadmap](#roadmap). This
-> README only claims what currently runs.
-
-![Chat answered by a local Qwen3 model, with the models, tokens, cost and time used](docs/images/chat.png)
+> **Status: early development (milestone M6 of 8, v0.6.0).** The agents read your Gmail, Calendar,
+> Contacts, Tasks, documents and the web through MCP servers, remember what you tell them, and send
+> email or book meetings after you approve each card. Every draft is checked by a reviewer first. You can
+> add your own MCP servers, swap the model for any role, and use Meridian's read-only tools from Claude
+> Code. The eval harness comparing modes comes next; see the [roadmap](#roadmap). This README only
+> claims what currently runs.
 
 ## What works today
 
@@ -66,8 +65,10 @@ or hosted) when you'd rather not pay, with an accuracy trade-off measured by its
   runs in a sandboxed subprocess; passages are embedded locally (bge-small) and found by hybrid search
   (pgvector + Postgres full text, fused with RRF, then reranked). The knowledge agent quotes passages
   with "[Lease, p. 2]"-style citations, and a reindex keeps the old version if the new parse fails.
-- **Web research.** A bundled SearXNG behind a `web_search` MCP server, plus the official `fetch` server
-  to read pages: no API key, and open models can research too. Results are treated as untrusted text,
+- **Web research.** A `web_search` MCP server backed by [Tavily](https://tavily.com) when
+  `TAVILY_API_KEY` is set (its free plan covers 1,000 searches a month), with a bundled SearXNG as the
+  keyless default and fallback, plus the official `fetch` server to read pages. Open models can
+  research too. Results are treated as untrusted text,
   and anything they inspire is flagged on the approval card. See
   [ADR-006](docs/adr/006-memory-knowledge-research.md).
 - **Local models on the GPU, with a CPU fallback.** `make up MODE=open-local` uses an NVIDIA GPU when
@@ -76,7 +77,20 @@ or hosted) when you'd rather not pay, with an accuracy trade-off measured by its
 - **Demo mode** (`make up-demo`): a simulated Google account with a realistic inbox, calendar, contacts
   (including ambiguous names) and a prompt-injection email, so you can try everything without OAuth.
 - **Spending caps** per run, per day and per month, enforced before every paid call with a reserve/settle
-  ledger; each answer shows the models used, tokens, cost and time.
+  ledger; each answer shows the models used, tokens, cost and time. **Settings → Usage** shows spend
+  against the caps, 30 days of calls and per-model totals.
+- **A reviewer on every draft.** Before a card reaches you, code checks flag recipients that appear only
+  in someone else's email (or nowhere), mass emails, and meetings in the past, at weekends or outside
+  your working hours; then the mode's reviewer model compares the draft with what you asked for. Notes
+  appear on the card; approval stays yours.
+- **Bring your own MCP servers.** Add any Streamable HTTP MCP server in **Settings → Your MCP servers**.
+  Meridian lists every tool with its full description before you approve it, fingerprints the approved
+  list, and switches the server off if its tools change later (tool poisoning). Only a dedicated
+  Integrations agent sees these servers; anything not read-only asks first unless you trust the server.
+- **Use Meridian from Claude Code or Claude Desktop.** With `EXTERNAL_MCP_ENABLED=true`, Meridian serves
+  its read-only tools at `/api/mcp` behind personal access tokens (Settings shows the
+  `claude mcp add` command). Sending and booking stay behind approval cards. See
+  [ADR-007](docs/adr/007-reviewer-modes-byo-mcp.md).
 ![An email prepared by the mail agent, waiting for one-click approval](docs/images/confirm-email.png)
 
 ![The same card after approval: sent from Gmail, with a link to it](docs/images/email-sent.png)
@@ -148,12 +162,17 @@ the executor can mint. See [ADR-001](docs/adr/001-architecture.md),
 
 ![Mode picker with locked paid modes and the key each one needs](docs/images/mode-picker.png)
 
-What has been verified so far: Open (local) runs end to end on this project's development laptop (Ryzen
-5600H, CPU only) with `qwen3:1.7b`, answering short questions in about 10–20 seconds; turning off Qwen3's
-thinking via `reasoning_effort: none` cut a one-sentence answer from ~12 s to ~1.5 s. The Claude and
-OpenAI adapters are tested against recorded-format streams but have **not yet been run against the live
-APIs**; that, Hybrid and Open (hosted) are part of M6, and the quality/cost comparison between modes comes
-from the eval harness in M7. See [ADR-002](docs/adr/002-agent-runtime.md) for how the agent runtime
+Hybrid and Open (hosted) are configured from `.env` (model, URL, key, price); a mode missing something
+says exactly which variables to set. **Settings → Models per role** swaps the model for any role in any
+mode, e.g. a paid reviewer in Open (local); a mode with any paid model counts against the caps. After a
+local answer fails, the chat offers "Retry in <paid mode>" when one is configured.
+
+What has been verified so far: Open (local) runs the multi-step flows end to end on this project's
+development laptop (GTX 1650, 4 GB) with `qwen3:4b-instruct`, e.g. research → email draft → reviewed card
+in about 2.5 minutes, falling back to `qwen3:1.7b` on the CPU if the GPU host fails. The Claude and OpenAI
+adapters are tested against recorded-format streams but have **not yet been run against the live APIs**
+(that needs the owner's key and budget); the quality/cost comparison between modes comes from the eval
+harness in M7. See [ADR-002](docs/adr/002-agent-runtime.md) for how the agent runtime
 works.
 
 ## Development
@@ -178,7 +197,7 @@ Install the git hooks with `uvx pre-commit install`.
 | **M3** ✅ | Confirm cards, signed approval tokens checked inside the MCP servers, exactly-once executor, Approvals, Activity and Undo |
 | **M4** ✅ | Deterministic slot finding, propose-times-by-email with reply watching and ready bookings, notifications, scheduler, daily brief (Gmail history sync replaced by thread watching; see ADR-005) |
 | **M5** ✅ | Memory, document knowledge base with cited answers, web research (SearXNG), GPU with CPU failover for local models |
-| M6 | Reviewer agent, all model modes, bring-your-own MCP servers |
+| **M6** ✅ | Reviewer agent, Hybrid and Open (hosted) modes, per-role models, usage page, bring-your-own MCP servers, external MCP endpoint |
 | M7 | Agent eval harness comparing every mode on a simulated Google account |
 | M8 | Polish, end-to-end tests, demo mode, docs |
 
