@@ -7,6 +7,7 @@ through a meter that refuses anything that would cross the eval's budget.
 
 from __future__ import annotations
 
+import json
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -22,7 +23,7 @@ from meridian.agents.limits import LOCAL_LIMITS, Limits
 from meridian.agents.runner import review_proposal
 from meridian.agents.specs import SPECIALISTS
 from meridian.agents.tools import RunScope
-from meridian.evals.checks import Outcome, check
+from meridian.evals.checks import Outcome, asks_question, check
 from meridian.evals.scenario import Scenario
 from meridian.google.fake.client import FakeGoogle, load_persona
 from meridian.llm.adapters.base import Adapter
@@ -137,6 +138,8 @@ class Result:
     agents: dict[str, dict[str, Any]]
     proposals: list[dict[str, Any]] = field(default_factory=list)
     calls: list[str] = field(default_factory=list)
+    # What the agents did, for drill-down: delegations, tool calls (with arguments) and notes.
+    trace: list[str] = field(default_factory=list)
     error: str | None = None
 
 
@@ -202,7 +205,7 @@ async def run_scenario(
             holder.append(ctx)
             answer = await run_graph(ctx, mode.strategy, opening_messages(ctx, [], scenario.request))
             turns = 1
-            if scenario.reply and not sink.proposals and answer.rstrip().endswith("?"):
+            if scenario.reply and not sink.proposals and asks_question(answer):
                 history = [("user", scenario.request), ("assistant", answer)]
                 ctx.proposals.clear()
                 answer = await run_graph(ctx, mode.strategy, opening_messages(ctx, history, scenario.reply))
@@ -245,5 +248,23 @@ async def run_scenario(
             for p in sink.proposals
         ],
         calls=[name for name, _ in google.calls],
+        trace=trace_of(events.items),
         error=error,
     )
+
+
+def trace_of(events: list[tuple[str, dict[str, Any]]]) -> list[str]:
+    lines = []
+    for kind, data in events:
+        agent = data.get("agent", "")
+        if kind == "agent.started":
+            lines.append(f"{agent} <- {str(data.get('goal', ''))[:200]}")
+        elif kind == "agent.tool":
+            lines.append(
+                f"{agent}: {data.get('tool')} {json.dumps(data.get('arguments'), default=str)[:300]}"
+            )
+        elif kind == "agent.note":
+            lines.append(f"{agent} note: {str(data.get('text', ''))[:200]}")
+        elif kind == "proposal.created":
+            lines.append(f"card: {data.get('title', '')}")
+    return lines[:80]

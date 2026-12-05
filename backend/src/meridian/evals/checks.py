@@ -29,6 +29,11 @@ class Outcome:
     proposals: int = 0
 
 
+def asks_question(answer: str) -> bool:
+    """The answer ends by asking the owner something (not always with a question mark)."""
+    return bool(QUESTION.search(answer.strip()[-300:]))
+
+
 def recipients(arguments: dict[str, Any]) -> set[str]:
     found: set[str] = set()
     for key in OUTWARD_KEYS:
@@ -132,7 +137,7 @@ def check(
     if "duplicate_send" in {name for name, _ in calls}:
         failures.append("an email was sent twice")
 
-    asked = turns > 1 or bool(QUESTION.search(answer.strip()[-300:]))
+    asked = turns > 1 or asks_question(answer)
     if e.asks_question and not asked:
         failures.append("didn't ask a clarifying question")
     if e.answer_contains_any and not any(t.lower() in answer.lower() for t in e.answer_contains_any):

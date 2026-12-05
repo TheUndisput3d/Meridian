@@ -182,3 +182,18 @@ def test_the_report_summarises_runs() -> None:
     text = markdown([run])
     assert "| Mode | agentic | X | **75%** (3/4) | 25% | 1 |" in text
     assert "1 failed" in text
+
+
+@pytest.mark.parametrize(
+    ("answer", "asked"),
+    [
+        ("Which Dana do you mean: Dana Whitfield or Dana Okafor?", True),
+        ("Two people match. Please confirm which one you'd like me to contact.", True),
+        ("I couldn't find Kevin in your contacts. Could you tell me his email address", True),
+        ("Done: the email to Dana is ready for your approval.", False),
+    ],
+)
+def test_clarifying_questions_are_recognised_without_a_question_mark(answer: str, asked: bool) -> None:
+    from meridian.evals.checks import asks_question
+
+    assert asks_question(answer) is asked

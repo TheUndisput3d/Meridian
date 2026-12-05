@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 import sys
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -101,6 +102,7 @@ def report(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per model call is noise here
     parser = argparse.ArgumentParser(prog="python -m meridian.evals")
     sub = parser.add_subparsers(dest="command", required=True)
     r = sub.add_parser("run", help="run the scenario suite in one mode")
