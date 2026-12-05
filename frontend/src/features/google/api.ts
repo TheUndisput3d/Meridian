@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api/client";
 import type { EventsResult, GoogleStatus, InboxResult, TasksResult, ThreadView } from "./types";
 
@@ -23,6 +24,15 @@ export function useConnectGoogle() {
     mutationFn: () => api<{ authorization_url: string }>("/api/google/connect", { method: "POST" }),
     onSuccess: ({ authorization_url }) => {
       window.location.assign(authorization_url);
+    },
+    onError: (error) => {
+      const title = error instanceof ApiError ? error.title : "Could not reach Meridian";
+      toast.error(`Could not start Google sign-in: ${title}`, {
+        description:
+          error instanceof ApiError && error.status === 403
+            ? "Sign out and back in, then try again."
+            : undefined,
+      });
     },
   });
 }

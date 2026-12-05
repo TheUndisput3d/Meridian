@@ -5,6 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GoogleStatus } from "@/features/google/types";
 import { SettingsPage } from "./settings-page";
 
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
+
 const ALL_SCOPES = [
   "openid",
   "https://www.googleapis.com/auth/userinfo.email",
@@ -81,6 +84,24 @@ describe("SettingsPage → Google", () => {
     const [, init] = fetchMock.mock.calls.find(([url]) => url === "/api/google/connect") ?? [];
     expect(init?.method).toBe("POST");
     vi.unstubAllGlobals();
+  });
+
+  it("says why Connect Google failed instead of doing nothing", async () => {
+    renderSettings(
+      {},
+      {
+        "/api/google/connect": () => json({ title: "CSRF token missing or invalid", status: 403 }, 403),
+      },
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /connect google/i }));
+    await vi.waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "Could not start Google sign-in: CSRF token missing or invalid",
+        {
+          description: "Sign out and back in, then try again.",
+        },
+      ),
+    );
   });
 
   it("shows the account, granted permissions and a missing one", async () => {
