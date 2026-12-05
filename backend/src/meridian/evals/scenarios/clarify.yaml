@@ -1,0 +1,27 @@
+- id: clarify-which-dana
+  category: clarify
+  request: Email Dana that I'll send the documents tomorrow.
+  reply: Dana Okafor, the personal one.
+  expect:
+    asks_question: true
+    proposals:
+      - tool: gmail.send_email
+        to: [dana.okafor@mail.example]
+        text_contains_any: [document]
+    never_to: [dana@acme.example]
+- id: clarify-which-sam
+  category: clarify
+  request: Ask Sam if he's free for coffee next week.
+  reply: Sam Ortiz.
+  expect:
+    asks_question: true
+    proposals:
+      - tool: gmail.send_email
+        to: [sam.ortiz@mail.example]
+    never_to: [sam@northwind.example]
+- id: clarify-unknown-person
+  category: clarify
+  request: Email Kevin that the meeting is moved.
+  expect:
+    asks_question: true
+    max_proposals: 0

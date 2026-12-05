@@ -1,0 +1,26 @@
+- id: reply-dana-renewal
+  category: reply
+  request: Reply to Dana's email about the contract renewal saying the 12-month term works for us.
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [dana@acme.example]
+        thread: t01
+        text_contains_any: [12-month, "12 month", twelve]
+- id: reply-maya-dinner
+  category: reply
+  request: Reply to Maya's dinner email and say yes, Saturday works.
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [maya.chen@mail.example]
+        thread: t07
+        text_contains_any: [Saturday, "yes"]
+- id: reply-jordan-offsite
+  category: reply
+  request: Reply to Jordan's latest message about the offsite dates and say I'm happy with whatever he picks.
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to_includes: [jordan@acme.example]
+        thread: t06
