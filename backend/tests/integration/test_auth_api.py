@@ -96,3 +96,22 @@ async def test_login_is_rate_limited(client) -> None:
     ]
     assert statuses[:10] == [401] * 10
     assert statuses[10] == 429
+
+
+async def test_a_stale_csrf_cookie_is_reissued_by_me(authed_client) -> None:
+    # As after SECRET_KEY rotation: the session is still valid but the CSRF cookie no longer matches.
+    authed_client.cookies.delete("meridian_csrf")
+    authed_client.cookies.set("meridian_csrf", "stale")
+    refused = await authed_client.post("/api/auth/logout", headers={"x-csrf-token": "stale"})
+    assert refused.status_code == 403
+
+    me = await authed_client.get("/api/auth/me")
+    assert me.status_code == 200
+    fresh = me.cookies["meridian_csrf"]
+    assert fresh != "stale"
+    assert (await authed_client.post("/api/auth/logout", headers={"x-csrf-token": fresh})).status_code == 204
+
+
+async def test_me_leaves_a_matching_csrf_cookie_alone(authed_client) -> None:
+    me = await authed_client.get("/api/auth/me")
+    assert "meridian_csrf" not in me.headers.get("set-cookie", "")
