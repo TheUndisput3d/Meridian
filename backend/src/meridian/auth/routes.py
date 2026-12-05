@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 from datetime import datetime
 
 from fastapi import APIRouter, Request, Response
@@ -100,5 +101,12 @@ async def logout(request: Request, response: Response, db: DbSession, _: Current
 
 
 @router.get("/me", response_model=Me)
-async def me(user: CurrentUser) -> Me:
+async def me(user: CurrentUser, request: Request, response: Response, settings: AppSettings) -> Me:
+    # Re-issue a CSRF cookie that no longer matches the session (e.g. SECRET_KEY was rotated, or the
+    # browser dropped it), so every change isn't refused with 403 until the owner signs in again.
+    token = request.cookies.get(SESSION_COOKIE, "")
+    expected = csrf_token_for(token, settings.secret_key.get_secret_value())
+    if not hmac.compare_digest(request.cookies.get(CSRF_COOKIE, ""), expected):
+        secure = settings.public_base_url.startswith("https://")
+        response.set_cookie(CSRF_COOKIE, expected, httponly=False, secure=secure, samesite="lax", path="/")
     return _me(user)
