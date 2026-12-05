@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
+Milestone M6: reviewer, more modes, bring-your-own MCP servers.
+
 ### Added
 - Reviewer: every proposal gets code checks (recipients seen only in others' content or nowhere,
   mass email, past, weekend or out-of-hours events) and a review by the mode's reviewer model;
