@@ -18,6 +18,7 @@ import { useMe } from "@/features/auth/api";
 import { LoginPage } from "@/features/auth/login-page";
 import { ConversationPage, NewChatPage } from "@/features/chat/chat-page";
 import { DocsPage } from "@/features/docs/docs-page";
+import { EvalsPage } from "@/features/evals/evals-page";
 import { CalendarPage } from "@/features/google/calendar-page";
 import { InboxPage } from "@/features/google/inbox-page";
 import { TasksPage } from "@/features/google/tasks-page";
@@ -105,6 +106,12 @@ const docsRoute = createRoute({
   component: DocsPage,
 });
 
+const evalsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/evals",
+  component: EvalsPage,
+});
+
 const pageRoutes = [
   inboxRoute,
   calendarRoute,
@@ -113,6 +120,7 @@ const pageRoutes = [
   activityRoute,
   memoryRoute,
   docsRoute,
+  evalsRoute,
   settingsRoute,
 ];
 // Read the path from the options: fullPath only exists once the route tree is built (reading it
