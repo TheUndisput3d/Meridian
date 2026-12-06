@@ -10,6 +10,7 @@ x-backend: &backend
     DATABASE_URL: postgresql+asyncpg://meridian:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/meridian
     OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434/v1}
     GOOGLE_MODE: ${GOOGLE_MODE:-real}
+    EVALS_RESULTS_DIR: /evals-results
   extra_hosts:
     - "host.docker.internal:host-gateway"  # reach an Ollama running on the host
   restart: unless-stopped
@@ -45,6 +46,8 @@ services:
       migrate:
         condition: service_completed_successfully
     mem_limit: 768m  # includes the embedding model once the Docs page searches
+    volumes:
+      - ./evals/results:/evals-results:ro  # agent eval results, for the Evals page
 
   worker:
     <<: *backend

@@ -21,6 +21,7 @@ from meridian.conversations.routes import router as chat_router
 from meridian.core.db import Database
 from meridian.core.errors import install_error_handlers
 from meridian.core.logging import configure_logging
+from meridian.evals.routes import router as evals_router
 from meridian.external_mcp.routes import router as tokens_router
 from meridian.external_mcp.server import PATH as EXTERNAL_PATH
 from meridian.external_mcp.server import TokenAuth, build_external_server, external_app
@@ -123,6 +124,7 @@ def create_app(
         )
     app.include_router(usage_router)
     app.include_router(models_router)
+    app.include_router(evals_router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:

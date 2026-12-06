@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     mcp_hub_url: str = "http://mcp-hub:8100"
     mcp_service_token: SecretStr | None = None
 
+    # Folder with agent eval result files (evals/results), shown on the Evals page.
+    evals_results_dir: str = ""
+
     # Serve Meridian's read-only tools at /api/mcp for other MCP clients (personal access tokens).
     external_mcp_enabled: bool = False
 
