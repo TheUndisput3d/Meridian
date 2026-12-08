@@ -14,7 +14,7 @@ ifeq ($(GPU),1)
 COMPOSE := docker compose -f compose.yaml -f compose.gpu.yaml
 endif
 
-.PHONY: help env up up-demo down logs ps build test test-unit test-backend test-web lint format types check clean eval eval-report
+.PHONY: help env up up-demo down logs ps build test test-unit test-backend test-web lint format types check clean eval eval-rag eval-report
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -84,6 +84,11 @@ eval: ## Run the agent eval suite in one mode: make eval EVAL_MODE=open-local [B
 	mkdir -p evals/results
 	$(COMPOSE) run --rm --no-deps --user "$$(id -u):$$(id -g)" -v "$(CURDIR)/evals/results:/results" worker \
 		python -m meridian.evals run --mode $(EVAL_MODE) --budget $(BUDGET) --out-dir /results $(EVAL_ARGS)
+
+eval-rag: ## Measure document retrieval (recall@k, MRR, citations) on a throwaway database
+	mkdir -p evals/results/rag
+	$(COMPOSE) run --rm --no-deps --user "$$(id -u):$$(id -g)" -v "$(CURDIR)/evals/results/rag:/results" \
+		-v "$(CURDIR)/demo/documents:/docs:ro" worker python -m meridian.evals rag --docs /docs --out-dir /results
 
 eval-report: ## Write docs/evals.md from evals/results/*.json
 	cd backend && uv run --frozen python -m meridian.evals report

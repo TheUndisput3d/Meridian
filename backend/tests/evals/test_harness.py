@@ -183,6 +183,16 @@ def test_the_report_summarises_runs() -> None:
     assert "| Mode | agentic | X | **75%** (3/4) | 25% | 1 |" in text
     assert "1 failed" in text
 
+    metrics = {"questions": 30, "recall@1": 0.5, "recall@3": 0.8, "recall@5": 0.9, "mrr@5": 0.66}
+    rag = {
+        "finished": "2026-12-11T00:00",
+        "documents": ["a.md"],
+        "embedder": "E",
+        "reranker": None,
+        "setups": {"hybrid": {**metrics, "citation_validity": 1.0, "median_ms": 12}},
+    }
+    assert "| hybrid | 50% | 80% | **90%** | 0.66 | 100% | 12 ms |" in markdown([run], rag)
+
 
 @pytest.mark.parametrize(
     ("answer", "asked"),

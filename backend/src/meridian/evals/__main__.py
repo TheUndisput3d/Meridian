@@ -1,4 +1,4 @@
-"""python -m meridian.evals run --mode open-local [--budget 2.00] | report
+"""python -m meridian.evals run --mode open-local [--budget 2.00] | rag | report
 
 Paid modes run only with --budget, which caps the whole run's spend (worst case reserved before each
 call). Results go to evals/results/<mode>-<timestamp>.json.
@@ -96,7 +96,8 @@ def report(args: argparse.Namespace) -> int:
         print("No result files", file=sys.stderr)
         return 1
     target = Path(args.out)
-    target.write_text(markdown(load_runs(paths)))
+    rag = sorted((Path(args.results) / "rag").glob("rag-*.json"))
+    target.write_text(markdown(load_runs(paths), json.loads(rag[-1].read_text()) if rag else None))
     print(f"Wrote {target} from {len(paths)} result files")
     return 0
 
@@ -115,7 +116,14 @@ def main() -> int:
     p = sub.add_parser("report", help="write docs/evals.md from result files")
     p.add_argument("--results", default=str(RESULTS))
     p.add_argument("--out", default=str(REPO / "docs" / "evals.md"))
+    g = sub.add_parser("rag", help="measure document retrieval on a throwaway database")
+    g.add_argument("--docs", default=str(REPO / "demo" / "documents"))
+    g.add_argument("--out-dir", default=str(RESULTS / "rag"))
     args = parser.parse_args()
+    if args.command == "rag":
+        from meridian.evals.rag.cli import run_rag
+
+        return run_rag(Path(args.docs), Path(args.out_dir))
     return asyncio.run(run(args)) if args.command == "run" else report(args)
 
 

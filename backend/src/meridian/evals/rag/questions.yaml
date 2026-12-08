@@ -1,0 +1,32 @@
+# Retrieval eval over demo/documents. `needle` is verbatim text from the passage that answers the
+# question; a retrieved chunk counts as relevant when it is from `document` and contains the needle.
+- {q: "How much notice do I need to give to move out of my flat?", document: tenancy-agreement, needle: "one month's written notice"}
+- {q: "What's the monthly rent?", document: tenancy-agreement, needle: "£1,450 per calendar month"}
+- {q: "Can my landlord charge me extra if I pay late?", document: tenancy-agreement, needle: "more than 14 days late"}
+- {q: "How big was my deposit and where is it protected?", document: tenancy-agreement, needle: "Deposit Protection Service"}
+- {q: "Am I allowed to get a cat?", document: tenancy-agreement, needle: "Not keep pets"}
+- {q: "Who has to fix the boiler?", document: tenancy-agreement, needle: "including the boiler"}
+- {q: "Can I end the lease early before the year is up?", document: tenancy-agreement, needle: "on or after 1 August 2026"}
+- {q: "How much warning does the landlord give before coming round?", document: tenancy-agreement, needle: "24 hours' written notice"}
+- {q: "Is a lodger OK?", document: tenancy-agreement, needle: "take in lodgers"}
+- {q: "What's the total my belongings are insured for?", document: home-insurance-policy, needle: "up to a total of £35,000"}
+- {q: "How much do I pay myself if the washing machine leaks and I claim?", document: home-insurance-policy, needle: "escape of water claims the excess is £350"}
+- {q: "Is my bike covered if it's stolen outside the house?", document: home-insurance-policy, needle: "road bicycle (£2,200)"}
+- {q: "My phone got stolen. What's the deadline for telling the police?", document: home-insurance-policy, needle: "within 48 hours"}
+- {q: "How long do I have to report a claim to the insurer?", document: home-insurance-policy, needle: "no later than 30 days after the incident"}
+- {q: "Does the policy pay if my dog wrecks the sofa?", document: home-insurance-policy, needle: "pets chewing"}
+- {q: "I'm away travelling for three months. Am I still covered?", document: home-insurance-policy, needle: "more than 60 consecutive days"}
+- {q: "Is there a fee to cancel the insurance?", document: home-insurance-policy, needle: "£25 administration fee"}
+- {q: "What's my salary?", document: employment-contract, needle: "£62,000 a year"}
+- {q: "How many days of annual leave do I get?", document: employment-contract, needle: "27 days' paid holiday"}
+- {q: "Can unused holiday roll over to next year?", document: employment-contract, needle: "carry over up to five unused days"}
+- {q: "How much notice do I have to give if I quit my job?", document: employment-contract, needle: "three months' written notice to resign"}
+- {q: "Which days am I expected in the office?", document: employment-contract, needle: "Tuesdays and Thursdays are office days"}
+- {q: "When do I need a doctor's note for being off sick?", document: employment-contract, needle: "self-certify for up to seven calendar days"}
+- {q: "How much does the company put into my pension?", document: employment-contract, needle: "contributes 6% of salary"}
+- {q: "Is there a training budget?", document: employment-contract, needle: "£500 a year for learning and development"}
+- {q: "How much is the gym each month?", document: gym-membership-terms, needle: "£48 a month"}
+- {q: "How do I cancel the gym and how long does it take?", document: gym-membership-terms, needle: "one full calendar month's notice"}
+- {q: "Can I pause my gym membership while I'm injured?", document: gym-membership-terms, needle: "Medical freezes are free"}
+- {q: "Can I bring a friend to the gym?", document: gym-membership-terms, needle: "bring a guest twice a month"}
+- {q: "What happens if I drop out of a class at the last minute?", document: gym-membership-terms, needle: "at least two hours before the start"}
