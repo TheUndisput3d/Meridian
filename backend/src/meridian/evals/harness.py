@@ -87,9 +87,14 @@ class EvalMeter:
 class Events:
     def __init__(self) -> None:
         self.items: list[tuple[str, dict[str, Any]]] = []
+        # Titles of cards prepared this turn, shared with the run context exactly as the runner does:
+        # the agents and the answer guard rely on it to know what was drafted.
+        self.proposal_titles: list[str] = []
 
     async def emit(self, type_: str, data: dict[str, Any] | None = None) -> None:
         self.items.append((type_, data or {}))
+        if type_ == "proposal.created" and data:
+            self.proposal_titles.append(str(data.get("title", "")))
 
     async def text(self, delta: str, *, stream: str = "answer") -> None:
         pass
@@ -201,6 +206,7 @@ async def run_scenario(
                 now=EVAL_NOW,
                 timezone=persona["owner"]["timezone"],
                 working_hours=WORKING_HOURS,
+                proposals=events.proposal_titles,
             )
             holder.append(ctx)
             answer = await run_graph(ctx, mode.strategy, opening_messages(ctx, [], scenario.request))

@@ -33,7 +33,7 @@ def scripted(
             state["orchestrator"] += 1
             if state["orchestrator"] == 1:
                 return Step(tool_calls=[("delegate_to_" + specialist, {"goal": "Do what the owner asked."})])
-            return Step(text="Done: it's ready for your approval.")
+            return Step(text="The email is ready for your review in the card below.")
         state["specialist"] += 1
         if state["specialist"] == 1:
             return Step(tool_calls=[(tool, args)])
@@ -79,6 +79,10 @@ async def test_a_correct_card_passes_and_is_reviewed() -> None:
     assert result.calls == []  # proposed, never sent
     assert result.usage.calls == 5  # orchestrator x2, mail agent x2, reviewer
     assert result.usage.cost_usd > 0
+    # The agents learn the card exists (as in a real run), so the answer isn't "corrected" to say
+    # nothing was prepared, and the mail agent isn't nudged into drafting it again.
+    assert "nothing to approve" not in result.answer
+    assert len(result.proposals) == 1
 
 
 async def test_the_wrong_recipient_is_caught() -> None:
