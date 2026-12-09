@@ -26,6 +26,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import Send
 
+from meridian.agents.clock import date_guide
 from meridian.agents.context import RunContext
 from meridian.agents.loop import MAIL_GOAL, run_specialist
 from meridian.agents.specs import SPECIALISTS, AgentSpec, prompt
@@ -102,7 +103,7 @@ def report_block(report: Report) -> str:
 
 
 def time_note(ctx: RunContext) -> str:
-    note = f"[Current time: {ctx.now.isoformat()} ({ctx.timezone})]"
+    note = f"[Date and time]\n{date_guide(ctx.now, ctx.timezone)}\n[End]"
     if ctx.owner_note:
         note += f"\n[What you know about the owner]\n{ctx.owner_note}\n[End]"
     return note

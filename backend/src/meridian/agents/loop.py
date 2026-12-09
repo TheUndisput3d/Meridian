@@ -7,6 +7,7 @@ import re
 import time
 from dataclasses import dataclass
 
+from meridian.agents.clock import date_guide
 from meridian.agents.context import RunContext
 from meridian.agents.specs import AgentSpec, prompt
 from meridian.llm.types import ChatRequest, Message, ToolResult
@@ -52,7 +53,7 @@ async def _run_specialist(
     tools = await ctx.tools.tools_for(spec.name)
     capabilities = ctx.gateway.model_for("specialist").capabilities
     system = prompt("specialist").format(title=spec.title, description=spec.description)
-    task = f"Current time: {ctx.now.isoformat()} ({ctx.timezone}).\n\nGoal: {goal}"
+    task = f"{date_guide(ctx.now, ctx.timezone)}\n\nGoal: {goal}"
     if ctx.owner_note:
         task += f"\n\nWhat you know about the owner:\n{ctx.owner_note}"
     if background:

@@ -96,7 +96,7 @@ async def test_agentic_answers_directly_when_no_delegation_is_needed() -> None:
     assert rec.answer == "Hello! How can I help?"
     # No integrations connected: only the Research agent (provider web search) is offered.
     assert [t.name for t in fake.requests[0].tools] == ["delegate_to_research"]
-    assert "2026-12-10T09:30:00+00:00" in fake.requests[0].messages[-1].text
+    assert "Today: Thursday 2026-12-10." in fake.requests[0].messages[-1].text
 
 
 async def test_agentic_delegates_in_parallel_and_merges_reports() -> None:
