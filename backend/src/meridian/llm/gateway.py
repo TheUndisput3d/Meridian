@@ -17,6 +17,7 @@ from meridian.core.logging import get_logger
 from meridian.llm.adapters.base import Adapter
 from meridian.llm.catalog import Catalog, Mode, ModelSpec, Provider
 from meridian.llm.types import ChatRequest, ChatResponse, Completed, LLMError, Role, StreamEvent, Usage
+from meridian.observability.tracing import end_llm_span, start_llm_span
 
 
 @dataclass(frozen=True)
@@ -160,15 +161,27 @@ class Gateway:
         ticket = await self.meter.reserve(role, model, request) if self.meter else None
         started = time.perf_counter()
         settled = False
+        span = start_llm_span(role, model.id, model.provider.name)
         try:
             async for event in adapter.stream(request):
                 if isinstance(event, Completed):
                     settled = True
                     await self._settle(ticket, role, model, event.response, started, None)
+                    usage = event.response.usage
+                    served = self.catalog.models.get(event.response.served_by or "", model)
+                    end_llm_span(
+                        span,
+                        input_tokens=usage.input_tokens,
+                        output_tokens=usage.output_tokens,
+                        cost_usd=float(served.price.cost(usage)),
+                        error=None,
+                    )
                 yield event
         except BaseException as error:
             if not settled:
-                await self._settle(ticket, role, model, None, started, str(error) or type(error).__name__)
+                message = str(error) or type(error).__name__
+                await self._settle(ticket, role, model, None, started, message)
+                end_llm_span(span, input_tokens=0, output_tokens=0, cost_usd=None, error=message)
             raise
 
     async def complete(self, role: Role, request: ChatRequest) -> ChatResponse:

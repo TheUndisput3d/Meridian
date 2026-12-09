@@ -70,6 +70,11 @@ class Settings(BaseSettings):
     mcp_hub_url: str = "http://mcp-hub:8100"
     mcp_service_token: SecretStr | None = None
 
+    # OpenTelemetry traces (Phoenix): OTLP/HTTP base URL, e.g. http://phoenix:6006. Empty = off.
+    tracing_endpoint: str = ""
+    # Also record short previews of goals, tool arguments and answers in spans (own machine only).
+    tracing_content: bool = False
+
     # Folder with agent eval result files (evals/results), shown on the Evals page.
     evals_results_dir: str = ""
 

@@ -3,12 +3,18 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 NODE := scripts/node.sh
 UV := cd backend && uv run
+comma := ,
 # make up MODE=open-local        -> also starts Ollama and pulls the local model. Uses the NVIDIA GPU
 #                                   (with a CPU failover) when Docker can reach it, else the CPU.
 # make up MODE=open-local GPU=0  -> CPU only, even with a GPU
 ifeq ($(MODE),open-local)
 export COMPOSE_PROFILES := local-llm
 GPU ?= $(shell docker info 2>/dev/null | grep -q 'Runtimes:.*nvidia' && nvidia-smi -L >/dev/null 2>&1 && echo 1 || echo 0)
+endif
+# make up TRACING=1               -> also starts Phoenix (http://localhost:6006) and sends traces to it
+ifeq ($(TRACING),1)
+export COMPOSE_PROFILES := $(if $(COMPOSE_PROFILES),$(COMPOSE_PROFILES)$(comma))tracing
+export TRACING_ENDPOINT := http://phoenix:6006
 endif
 ifeq ($(GPU),1)
 COMPOSE := docker compose -f compose.yaml -f compose.gpu.yaml
@@ -43,7 +49,7 @@ up: env ## Build and start the stack at http://localhost:8080
 	@echo "Meridian is running at http://localhost:$${MERIDIAN_PORT:-8080}"
 
 down: ## Stop the stack (data is kept)
-	COMPOSE_PROFILES=local-llm $(COMPOSE) down  # includes optional profiles
+	COMPOSE_PROFILES=local-llm,tracing $(COMPOSE) down  # includes optional profiles
 
 logs: ## Follow logs
 	$(COMPOSE) logs -f --tail=100

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from meridian.agents.context import RunContext
 from meridian.agents.specs import AgentSpec, prompt
 from meridian.llm.types import ChatRequest, Message, ToolResult
+from meridian.observability.tracing import preview, traced
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,13 @@ FOLLOW_THROUGH = (
 
 
 async def run_specialist(
+    ctx: RunContext, spec: AgentSpec, goal: str, *, call_id: str, background: str = ""
+) -> SpecialistReport:
+    with traced(f"agent {spec.name}", "AGENT", **{"meridian.agent": spec.name, "input.value": preview(goal)}):
+        return await _run_specialist(ctx, spec, goal, call_id=call_id, background=background)
+
+
+async def _run_specialist(
     ctx: RunContext, spec: AgentSpec, goal: str, *, call_id: str, background: str = ""
 ) -> SpecialistReport:
     started = time.perf_counter()

@@ -21,6 +21,7 @@ from meridian.evals.harness import EvalBudgetExceededError, EvalMeter, Result, r
 from meridian.evals.report import load_runs, markdown, summarise
 from meridian.evals.scenario import load_scenarios
 from meridian.llm.catalog import get_catalog
+from meridian.observability.tracing import flush, setup_tracing
 
 REPO = Path(__file__).resolve().parents[4]
 RESULTS = REPO / "evals" / "results"
@@ -38,6 +39,7 @@ async def run(args: argparse.Namespace) -> int:
     from meridian.settings import get_settings
 
     settings = get_settings()
+    tracing = setup_tracing("meridian-evals", settings.tracing_endpoint, content=settings.tracing_content)
     env = settings.provider_env()
     catalog = get_catalog()
     mode = catalog.mode(args.mode)
@@ -87,6 +89,8 @@ async def run(args: argparse.Namespace) -> int:
     out.write_text(json.dumps(run_data, indent=1, default=str))
     passed, total, cost = summary["passed"], summary["scenarios"], summary["cost_usd"]
     print(f"\n{mode.label}: {passed}/{total} passed, ${cost:.4f}. Saved {out}")
+    if tracing:
+        flush()
     return 0
 
 

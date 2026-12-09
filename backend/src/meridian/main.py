@@ -42,6 +42,7 @@ from meridian.mcp_servers.knowledge import build_knowledge_server
 from meridian.mcp_servers.memory import build_memory_server
 from meridian.memory.routes import router as memory_router
 from meridian.notifications.routes import router as notifications_router
+from meridian.observability.tracing import setup_tracing
 from meridian.settings import Settings, get_settings
 
 
@@ -67,6 +68,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         configure_logging(settings.log_level, json=settings.log_json)
+        setup_tracing("meridian-api", settings.tracing_endpoint, content=settings.tracing_content)
         owned = database is None
         app.state.database = database or Database(
             settings.database_url.get_secret_value(), pool_size=settings.database_pool_size
