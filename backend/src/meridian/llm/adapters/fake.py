@@ -32,6 +32,7 @@ class Step:
     json: Any = None  # convenience for structured output: serialised into text
     stop_reason: StopReason | None = None
     usage: Usage = field(default_factory=lambda: Usage(input_tokens=100, output_tokens=20))
+    native: dict[str, Any] = field(default_factory=dict)  # what an adapter keeps on the message
 
 
 ScriptItem = Step | Callable[[ChatRequest], Step]
@@ -74,6 +75,6 @@ class ScriptedLLM:
                 tool_calls=calls,
                 stop_reason=stop,
                 usage=step.usage,
-                message=Message(role="assistant", text=text, tool_calls=calls),
+                message=Message(role="assistant", text=text, tool_calls=calls, native=dict(step.native)),
             )
         )

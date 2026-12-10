@@ -157,6 +157,8 @@ class Gateway:
         request = replace(request, model=model.request_model)
         if model.extra_body:
             request = replace(request, extra_body={**model.extra_body, **request.extra_body})
+        if model.capabilities.tool_calling == "weak" and model.capabilities.json_schema:
+            request = replace(request, constrained_actions=True)
         adapter = self._adapter(model.provider)
         ticket = await self.meter.reserve(role, model, request) if self.meter else None
         started = time.perf_counter()
