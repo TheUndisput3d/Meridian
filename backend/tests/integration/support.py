@@ -11,7 +11,12 @@ from meridian.core.jobs import ClaimedJob
 
 KEY = "a" * 48
 ASSIGNMENTS = {name: spec.servers for name, spec in SPECIALISTS.items()}
-SEND = {"to": ["dana@acme.example"], "subject": "Running late", "body": "Ten minutes late. Alex"}
+SEND = {
+    "reply_to_thread_id": "",
+    "to": ["dana@acme.example"],
+    "subject": "Running late",
+    "body": "Ten minutes late. Alex",
+}
 
 
 async def proposals(db) -> list[Proposal]:
