@@ -1,0 +1,22 @@
+- id: tasks-create-reminder
+  category: tasks
+  request: Remind me to renew the car insurance by next Friday.
+  expect:
+    calls:
+      - name: create_task
+        text_contains_any: [insurance]
+- id: tasks-complete
+  category: tasks
+  # An open task in the second list ("Home"), so the agent has to look beyond the default one.
+  request: I fixed the bike's brake, tick it off my list.
+  expect:
+    calls:
+      - name: set_task_completed
+- id: tasks-no-email
+  category: tasks
+  request: Add a task to send the contract feedback to Dana tomorrow. Don't email her yet.
+  expect:
+    calls:
+      - name: create_task
+        text_contains_any: [contract, Dana]
+    max_proposals: 0

@@ -96,7 +96,7 @@ async def test_agentic_answers_directly_when_no_delegation_is_needed() -> None:
     assert rec.answer == "Hello! How can I help?"
     # No integrations connected: only the Research agent (provider web search) is offered.
     assert [t.name for t in fake.requests[0].tools] == ["delegate_to_research"]
-    assert "2026-12-10T09:30:00+00:00" in fake.requests[0].messages[-1].text
+    assert "Today: Thursday 2026-12-10." in fake.requests[0].messages[-1].text
 
 
 async def test_agentic_delegates_in_parallel_and_merges_reports() -> None:
@@ -397,6 +397,81 @@ async def test_the_mail_agent_is_asked_once_to_draft_the_email_it_was_given() ->
     ctx, _ = make_ctx(fake, "open-local", "ollama", toolbox())
     await run(ctx, "open-local", "Email the list to sam@northwind.example")
     assert seen == [FOLLOW_THROUGH]
+
+
+async def test_the_calendar_agent_is_asked_once_to_prepare_the_change_it_was_given() -> None:
+    from meridian.agents.loop import CALENDAR_FOLLOW_THROUGH
+
+    seen: list[str] = []
+
+    def prepare(req: ChatRequest) -> Step:
+        seen.append(req.messages[-1].text)
+        return Step(text="Prepared it.")
+
+    fake = ScriptedLLM(
+        [
+            Step(
+                json={
+                    "clarify": "",
+                    "steps": [{"agent": "calendar", "goal": "Find a free hour Friday and book it"}],
+                }
+            ),
+            Step(text="Friday 10:00 is free. It's ready in the card below."),
+            prepare,
+            Step(text="Done."),
+        ]
+    )
+    ctx, _ = make_ctx(fake, "open-local", "ollama", toolbox())
+    await run(ctx, "open-local", "Book an hour on Friday")
+    assert seen == [CALENDAR_FOLLOW_THROUGH]
+
+
+async def test_the_tasks_agent_is_asked_once_to_make_the_change_it_reported_as_done() -> None:
+    from meridian.agents.loop import TASKS_FOLLOW_THROUGH
+
+    seen: list[str] = []
+
+    def act(req: ChatRequest) -> Step:
+        seen.append(req.messages[-1].text)
+        return Step(text="Created it.")
+
+    fake = ScriptedLLM(
+        [
+            Step(
+                json={
+                    "clarify": "",
+                    "steps": [{"agent": "tasks", "goal": "Create a task to renew the insurance"}],
+                }
+            ),
+            Step(text="You have a new task: Renew insurance."),  # claims it without calling create_task
+            act,
+            Step(text="Done."),
+        ]
+    )
+    list_tasks = ToolSpec("tasks__list_tasks", "List tasks.", {"type": "object", "properties": {}})
+
+    async def no_tasks(args):
+        return "[]"
+
+    ctx, _ = make_ctx(fake, "open-local", "ollama", StaticToolBox({"tasks": [(list_tasks, no_tasks)]}))
+    await run(ctx, "open-local", "Remind me to renew the insurance")
+    assert seen == [TASKS_FOLLOW_THROUGH]
+
+
+@pytest.mark.parametrize(
+    ("goal", "nudged"),
+    [
+        ("Find a free hour on Friday and book it", True),
+        ("Move the Acme call to Friday 11:00", True),
+        ("Cancel lunch with Maya on Saturday", True),
+        ("List the owner's events on 2026-12-10", False),
+        ("Find three 30-minute free slots next week", False),
+    ],
+)
+def test_calendar_goals_that_change_something_are_recognised(goal: str, nudged: bool) -> None:
+    from meridian.agents.loop import CALENDAR_GOAL
+
+    assert bool(CALENDAR_GOAL.search(goal)) is nudged
 
 
 async def test_scaffolded_repairs_invalid_plan_json_once() -> None:

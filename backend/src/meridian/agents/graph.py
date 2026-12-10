@@ -26,10 +26,12 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import Send
 
+from meridian.agents.clock import date_guide
 from meridian.agents.context import RunContext
 from meridian.agents.loop import MAIL_GOAL, run_specialist
 from meridian.agents.specs import SPECIALISTS, AgentSpec, prompt
 from meridian.llm.types import ChatRequest, LLMError, Message, ToolCall, ToolResult, ToolSpec
+from meridian.observability.tracing import preview, traced
 
 DELEGATE_PREFIX = "delegate_to_"
 
@@ -101,7 +103,7 @@ def report_block(report: Report) -> str:
 
 
 def time_note(ctx: RunContext) -> str:
-    note = f"[Current time: {ctx.now.isoformat()} ({ctx.timezone})]"
+    note = f"[Date and time]\n{date_guide(ctx.now, ctx.timezone)}\n[End]"
     if ctx.owner_note:
         note += f"\n[What you know about the owner]\n{ctx.owner_note}\n[End]"
     return note
@@ -440,8 +442,13 @@ def opening_messages(ctx: RunContext, history: list[tuple[str, str]], user_text:
 
 
 async def run_graph(ctx: RunContext, strategy: str, messages: list[Message]) -> str:
-    result = await graph_for(strategy).ainvoke({"messages": messages, "turns": 0}, context=ctx)
-    return str(result.get("final") or "")
+    attributes = {"meridian.mode": ctx.gateway.mode.id, "meridian.strategy": strategy}
+    with traced("turn", "CHAIN", **attributes) as span:
+        result = await graph_for(strategy).ainvoke({"messages": messages, "turns": 0}, context=ctx)
+        final = str(result.get("final") or "")
+        if (out := preview(final)) is not None:
+            span.set_attribute("output.value", out)
+        return final
 
 
 __all__ = ["ToolCall", "build_agentic_graph", "build_scaffolded_graph", "opening_messages", "run_graph"]

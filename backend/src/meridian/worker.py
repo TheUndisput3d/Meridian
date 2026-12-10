@@ -32,6 +32,7 @@ from meridian.mcp_host.hub_client import HubClient
 from meridian.mcp_host.registry import ServerConfig
 from meridian.mcp_servers.knowledge import build_knowledge_server
 from meridian.mcp_servers.memory import build_memory_server
+from meridian.observability.tracing import setup_tracing
 from meridian.settings import get_settings
 from meridian.workflows.brief import BRIEF_JOB, DailyBrief
 from meridian.workflows.followups import CHECK_JOB, FollowUpWatcher
@@ -41,6 +42,7 @@ from meridian.workflows.scheduler import Schedule, Scheduler
 async def main() -> None:
     settings = get_settings()
     configure_logging(settings.log_level, json=settings.log_json)
+    setup_tracing("meridian-worker", settings.tracing_endpoint, content=settings.tracing_content)
     db = Database(settings.database_url.get_secret_value(), pool_size=settings.database_pool_size)
     env = {**settings.provider_env(), "MCP_HUB_URL": settings.mcp_hub_url}
     token = settings.mcp_service_token.get_secret_value() if settings.mcp_service_token else None

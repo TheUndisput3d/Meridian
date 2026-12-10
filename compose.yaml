@@ -10,6 +10,9 @@ x-backend: &backend
     DATABASE_URL: postgresql+asyncpg://meridian:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/meridian
     OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434/v1}
     GOOGLE_MODE: ${GOOGLE_MODE:-real}
+    EVALS_RESULTS_DIR: /evals-results
+    # Set by `make up TRACING=1` (starts Phoenix); empty = no tracing.
+    TRACING_ENDPOINT: ${TRACING_ENDPOINT:-}
   extra_hosts:
     - "host.docker.internal:host-gateway"  # reach an Ollama running on the host
   restart: unless-stopped
@@ -45,6 +48,8 @@ services:
       migrate:
         condition: service_completed_successfully
     mem_limit: 768m  # includes the embedding model once the Docs page searches
+    volumes:
+      - ./evals/results:/evals-results:ro  # agent eval results, for the Evals page
 
   worker:
     <<: *backend
@@ -63,6 +68,19 @@ services:
       disable: true
     stop_grace_period: 30s
     mem_limit: 1280m  # agents + MCP sessions + embedding/reranking models + the parsing sandbox
+
+  # Traces of runs, agents, model calls and tool calls: http://localhost:6006 (make up TRACING=1).
+  phoenix:
+    image: arizephoenix/phoenix:version-22.3.0
+    profiles: ["tracing"]
+    environment:
+      PHOENIX_WORKING_DIR: /data
+    volumes:
+      - phoenix:/data
+    ports:
+      - "127.0.0.1:6006:6006"
+    restart: unless-stopped
+    mem_limit: 512m
 
   # First-party MCP servers (Gmail, Calendar, Contacts, Tasks) at http://mcp-hub:8100/mcp/<name>.
   # Deliberately gets only what it needs: no .env, no database, no model keys, no app secret.
@@ -152,3 +170,4 @@ services:
 volumes:
   pgdata:
   ollama:
+  phoenix:

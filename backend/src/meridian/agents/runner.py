@@ -15,6 +15,7 @@ from meridian.actions import review
 from meridian.actions.models import Proposal
 from meridian.actions.proposals import NewProposal
 from meridian.actions.review import ReviewFlag, addresses_in
+from meridian.agents.clock import date_guide
 from meridian.agents.context import RunContext
 from meridian.agents.graph import opening_messages, run_graph
 from meridian.agents.limits import LOCAL_LIMITS, Limits
@@ -70,7 +71,7 @@ async def review_proposal(ctx: RunContext, proposal: Proposal, new: NewProposal)
         system=prompt("reviewer"),
         request=ctx.request,
         owner_note=ctx.owner_note,
-        now=f"{ctx.now.isoformat()} ({ctx.timezone})",
+        now=date_guide(ctx.now, ctx.timezone),
         kind=proposal.kind,
         title=proposal.title,
         args=proposal.arguments,

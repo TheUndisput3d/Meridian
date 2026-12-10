@@ -19,6 +19,7 @@ from meridian.core.logging import get_logger
 from meridian.mcp_host.fingerprint import fingerprint
 from meridian.mcp_host.policy import Decision, decide
 from meridian.mcp_host.registry import ServerConfig
+from meridian.observability.tracing import mark_error, preview, traced
 
 log = get_logger(__name__)
 CONNECT_TIMEOUT = 10.0
@@ -112,5 +113,13 @@ class MCPHost:
         client = self._clients.get(server)
         if client is None:
             raise ServerUnavailableError(f"The {server} server is not connected")
-        async with asyncio.timeout(CALL_TIMEOUT):
-            return await client.call_tool(tool, arguments)
+        with traced(
+            f"tool {server}.{tool}", "TOOL", **{"tool.name": tool, "meridian.mcp.server": server}
+        ) as span:
+            if (args := preview(arguments)) is not None:
+                span.set_attribute("input.value", args)
+            async with asyncio.timeout(CALL_TIMEOUT):
+                result = await client.call_tool(tool, arguments)
+            if result.is_error:
+                mark_error(span, "tool returned an error")
+            return result

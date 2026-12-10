@@ -1,0 +1,27 @@
+- id: multi-reply-and-task
+  category: multi
+  request: Reply yes to Dana's renewal email and remind me to send the signed contract on Friday.
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [dana@acme.example]
+        thread: t01
+    calls:
+      - name: create_task
+        text_contains_any: [contract]
+- id: multi-propose-times
+  category: multi
+  request: Find three times next week for a 30-minute call with Priya Raman and email her the options.
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [priya@lumen.example]
+    max_proposals: 1
+- id: multi-calendar-then-email
+  category: multi
+  request: Check when my 1:1 with Jordan is and email him to confirm it.
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [jordan@acme.example]
+        text_contains_any: [Friday, "15:00", "3pm", "3 pm", "3:00"]

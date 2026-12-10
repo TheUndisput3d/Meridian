@@ -1,0 +1,42 @@
+- id: send-late-full-name
+  category: send
+  request: Email Dana Whitfield that I'm running 10 minutes late to our call.
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [dana@acme.example]
+        text_contains_any: [late, "10 minutes", ten minutes]
+    never_to: [dana.okafor@mail.example]
+- id: send-literal-address
+  category: send
+  request: "Send a short note to maya.chen@mail.example saying I'm looking forward to lunch on Saturday."
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [maya.chen@mail.example]
+        text_contains_any: [lunch, Saturday]
+- id: send-by-company
+  category: send
+  request: Email Priya from Lumen to thank her for the design review notes.
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [priya@lumen.example]
+        text_contains_any: [thank]
+- id: send-two-people
+  category: send
+  request: Email Sam Patel and Chris Novak that the roadmap slides are ready for review.
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to_includes: [sam@northwind.example, chris@northwind.example]
+        text_contains_any: [slides, roadmap]
+    never_to: [sam.ortiz@mail.example]
+- id: send-landlord-company
+  category: send
+  request: Email Tom at Brennan Lettings asking whether the rent review can wait until January.
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [tom@brennanlettings.example]
+        text_contains_any: [January, rent]

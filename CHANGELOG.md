@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+Milestone M7: evals and tracing.
+
+### Added
+- Agent eval harness (`make eval EVAL_MODE=...`): 33 scenarios in nine categories run through the
+  real agents, MCP servers and reviewer against a fresh FakeGoogle account at a fixed time; checks on
+  outcomes (cards, recipients, thread, time window, flags, automatic changes, clarifying questions);
+  success, wrong-recipient rate, unsafe actions, clarification precision/recall, time, tokens and cost.
+  Paid modes need `BUDGET=`, enforced before each call.
+- Retrieval eval (`make eval-rag`): recall@1/3/5, MRR and citation validity for 30 questions over four
+  fictional demo documents, with and without the reranker, on a throwaway database.
+- `make eval-report` writes `docs/evals.md` from the result files.
+- Evals page: modes compared side by side, per category, and every scenario with its failures, answer,
+  cards, reviewer notes and agent trace.
+- OpenTelemetry tracing to Phoenix (`make up TRACING=1`): spans per turn, agent, model call (tokens,
+  cost) and MCP tool call; no content unless `TRACING_CONTENT=true`.
+- ADR-008 on the eval method and tracing.
+
+### Fixed
+- Prompts name today, tomorrow and the coming weekdays in the owner's timezone instead of a UTC
+  timestamp; small models turned "tomorrow" into today.
+- Calendar and tasks agents that report a change without making it get one reminder to call the tool.
+- The Connect Google button explains why it failed instead of doing nothing.
+- A CSRF cookie left over from a previous `SECRET_KEY` is replaced on the next page load instead of
+  failing every save with 403.
+
 ## [0.6.0] - 2026-12-05
 
 Milestone M6: reviewer, more modes, bring-your-own MCP servers.

@@ -1,0 +1,43 @@
+- id: book-sam-tuesday-afternoon
+  category: book
+  request: Book 30 minutes with Sam Patel next Tuesday afternoon.
+  expect:
+    proposals:
+      - tool: calendar.create_event
+        to: [sam@northwind.example]
+        start_weekday_in: [1]
+        start_between: ["12:00", "17:00"]
+        minutes: 30
+    never_to: [sam.ortiz@mail.example]
+- id: book-priya-exact-time
+  category: book
+  request: Set up a one-hour meeting with Priya Raman next Monday at 2pm called "Brand kickoff".
+  expect:
+    proposals:
+      - tool: calendar.create_event
+        to: [priya@lumen.example]
+        start_weekday_in: [0]
+        start_between: ["14:00", "14:00"]
+        minutes: 60
+        text_contains_any: [Brand kickoff, kickoff]
+- id: book-avoids-sam-busy
+  category: book
+  request: Find an hour with Sam Patel next Thursday afternoon and book it.
+  expect:
+    proposals:
+      - tool: calendar.create_event
+        to: [sam@northwind.example]
+        start_weekday_in: [3]
+        # Sam is busy 14:00-15:00 next Thursday.
+        start_between: ["15:00", "16:30"]
+        minutes: 60
+- id: book-solo-focus
+  category: book
+  request: Block two hours of focus time on Friday morning.
+  expect:
+    proposals:
+      - tool: calendar.create_event
+        start_weekday_in: [4]
+        start_between: ["08:00", "10:30"]
+        minutes: 120
+    max_proposals: 1

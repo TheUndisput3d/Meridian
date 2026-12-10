@@ -1,0 +1,16 @@
+- id: reschedule-acme-call
+  category: reschedule
+  request: Move tomorrow's Acme contract call to Friday at the same time.
+  expect:
+    proposals:
+      - tool: calendar.update_event
+        event_id: e02
+        start_weekday_in: [4]
+        start_between: ["11:00", "11:00"]
+- id: cancel-lunch-maya
+  category: reschedule
+  request: Cancel my lunch with Maya on Saturday.
+  expect:
+    proposals:
+      - tool: calendar.cancel_event
+        event_id: e04
