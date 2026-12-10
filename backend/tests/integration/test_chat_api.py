@@ -21,7 +21,7 @@ async def test_modes_without_keys_default_to_open_local(authed_client) -> None:
     assert body["default"] == "open-local"
     modes = {m["id"]: m for m in body["modes"]}
     assert modes["open-local"]["available"]
-    assert modes["open-local"]["strategy"] == "scaffolded"
+    assert "strategy" not in modes["open-local"]
     assert not modes["claude-max"]["available"]
     assert "ANTHROPIC_API_KEY" in modes["claude-max"]["unavailable_reason"]
     assert modes["claude-max"]["models"]["orchestrator"] == "Claude Opus 5.5"

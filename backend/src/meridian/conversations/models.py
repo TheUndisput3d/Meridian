@@ -34,6 +34,10 @@ class Conversation(UUIDPrimaryKey, CreatedAt, Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
+    # A model-written summary of the oldest part of a long conversation, and the last transcript
+    # entry it covers. The agents see the summary plus everything after that entry.
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    summary_upto: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class ChatMessage(UUIDPrimaryKey, CreatedAt, Base):
@@ -42,7 +46,8 @@ class ChatMessage(UUIDPrimaryKey, CreatedAt, Base):
     conversation_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    role: Mapped[str] = mapped_column(String(16), nullable=False)  # user | assistant
+    # user | assistant | event (something that happened outside a turn, e.g. an approved email failed)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False, default="")
     run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     # Assistant messages: agent timeline summary, models used, usage and cost.
@@ -77,6 +82,30 @@ class RunEvent(Base):
     seq: Mapped[int] = mapped_column(Integer, nullable=False)
     type: Mapped[str] = mapped_column(String(48), nullable=False)
     data: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class TranscriptEntry(Base):
+    """One step of a conversation as the agents see it: what the owner said, what an agent said or
+    called, what the tools returned, and what happened to a card afterwards.
+
+    ``messages`` holds what the chat page shows; this holds what really happened, so the next turn
+    starts from it. Nothing here is ever rewritten.
+    """
+
+    __tablename__ = "transcript_entries"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # user | assistant | tools | event
+    agent: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    text: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
