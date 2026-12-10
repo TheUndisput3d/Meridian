@@ -1,0 +1,130 @@
+{
+ "finished": "2026-12-10T06:32:41.195417+00:00",
+ "documents": [
+  "employment-contract.md",
+  "gym-membership-terms.md",
+  "home-insurance-policy.md",
+  "tenancy-agreement.md"
+ ],
+ "embedder": "BAAI/bge-small-en-v1.5",
+ "reranker": "FastReranker",
+ "setups": {
+  "hybrid (dense + full-text, RRF)": {
+   "questions": 30,
+   "recall@1": 0.667,
+   "recall@3": 0.9,
+   "recall@5": 0.967,
+   "mrr@5": 0.798,
+   "citation_validity": 1.0,
+   "median_ms": 14,
+   "misses": [
+    {
+     "q": "How much notice do I need to give to move out of my flat?",
+     "rank": 2,
+     "top": "employment-contract: ## 6. Probation and notice\n\n6.1 The first six months are a probation period, during which either party may end employmen"
+    },
+    {
+     "q": "Can I end the lease early before the year is up?",
+     "rank": 2,
+     "top": "tenancy-agreement: ## 5. Ending the tenancy\n\n5.1 **Notice period.** After the fixed term, the Tenant may end the tenancy by giving the Land"
+    },
+    {
+     "q": "What's the total my belongings are insured for?",
+     "rank": 2,
+     "top": "home-insurance-policy: ## 3. Away from home and temporary removal\n\n3.1 Personal possessions are covered away from the home up to \u00a32,500 in tota"
+    },
+    {
+     "q": "Does the policy pay if my dog wrecks the sofa?",
+     "rank": null,
+     "top": "home-insurance-policy: ## 2. Excess\n\n2.1 You pay the first \u00a3150 of every claim (the standard excess).\n\n2.2 For escape of water claims the exces"
+    },
+    {
+     "q": "I'm away travelling for three months. Am I still covered?",
+     "rank": 5,
+     "top": "home-insurance-policy: ## 3. Away from home and temporary removal\n\n3.1 Personal possessions are covered away from the home up to \u00a32,500 in tota"
+    },
+    {
+     "q": "How much is the gym each month?",
+     "rank": 2,
+     "top": "gym-membership-terms: ## 2. Access and classes\n\n2.1 Flex Plus includes gym and pool access from 06:00 to 22:00 on weekdays and 08:00 to 20:00 "
+    },
+    {
+     "q": "How do I cancel the gym and how long does it take?",
+     "rank": 2,
+     "top": "home-insurance-policy: ## 6. Cancelling\n\n6.1 You can cancel within 14 days of the start date for a full refund (the cooling-off period).\n\n6.2 A"
+    },
+    {
+     "q": "Can I pause my gym membership while I'm injured?",
+     "rank": 4,
+     "top": "gym-membership-terms: ## 5. Conduct and safety\n\n5.1 Wipe down equipment after use and return weights to the racks.\n\n5.2 Lockers are for use du"
+    },
+    {
+     "q": "Can I bring a friend to the gym?",
+     "rank": 2,
+     "top": "gym-membership-terms: ## 5. Conduct and safety\n\n5.1 Wipe down equipment after use and return weights to the racks.\n\n5.2 Lockers are for use du"
+    },
+    {
+     "q": "What happens if I drop out of a class at the last minute?",
+     "rank": 2,
+     "top": "gym-membership-terms: ## 3. Freezing your membership\n\n3.1 You may freeze your membership for one to three months once in any 12-month period f"
+    }
+   ]
+  },
+  "hybrid + cross-encoder rerank": {
+   "questions": 30,
+   "recall@1": 0.7,
+   "recall@3": 0.967,
+   "recall@5": 1.0,
+   "mrr@5": 0.829,
+   "citation_validity": 1.0,
+   "median_ms": 542,
+   "misses": [
+    {
+     "q": "How much notice do I need to give to move out of my flat?",
+     "rank": 2,
+     "top": "employment-contract: ## 6. Probation and notice\n\n6.1 The first six months are a probation period, during which either party may end employmen"
+    },
+    {
+     "q": "How much warning does the landlord give before coming round?",
+     "rank": 3,
+     "top": "tenancy-agreement: ## 5. Ending the tenancy\n\n5.1 **Notice period.** After the fixed term, the Tenant may end the tenancy by giving the Land"
+    },
+    {
+     "q": "What's the total my belongings are insured for?",
+     "rank": 2,
+     "top": "home-insurance-policy: ## 3. Away from home and temporary removal\n\n3.1 Personal possessions are covered away from the home up to \u00a32,500 in tota"
+    },
+    {
+     "q": "Does the policy pay if my dog wrecks the sofa?",
+     "rank": 2,
+     "top": "tenancy-agreement: ## 3. Tenant's obligations\n\n3.1 Keep the interior of the property clean and in good condition, and report any disrepair "
+    },
+    {
+     "q": "I'm away travelling for three months. Am I still covered?",
+     "rank": 5,
+     "top": "home-insurance-policy: ## 3. Away from home and temporary removal\n\n3.1 Personal possessions are covered away from the home up to \u00a32,500 in tota"
+    },
+    {
+     "q": "Is there a training budget?",
+     "rank": 2,
+     "top": "gym-membership-terms: ## 2. Access and classes\n\n2.1 Flex Plus includes gym and pool access from 06:00 to 22:00 on weekdays and 08:00 to 20:00 "
+    },
+    {
+     "q": "How much is the gym each month?",
+     "rank": 2,
+     "top": "gym-membership-terms: ## 2. Access and classes\n\n2.1 Flex Plus includes gym and pool access from 06:00 to 22:00 on weekdays and 08:00 to 20:00 "
+    },
+    {
+     "q": "How do I cancel the gym and how long does it take?",
+     "rank": 3,
+     "top": "gym-membership-terms: ## 2. Access and classes\n\n2.1 Flex Plus includes gym and pool access from 06:00 to 22:00 on weekdays and 08:00 to 20:00 "
+    },
+    {
+     "q": "Can I pause my gym membership while I'm injured?",
+     "rank": 2,
+     "top": "gym-membership-terms: ## 5. Conduct and safety\n\n5.1 Wipe down equipment after use and return weights to the racks.\n\n5.2 Lockers are for use du"
+    }
+   ]
+  }
+ }
+}

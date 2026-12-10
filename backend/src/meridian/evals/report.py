@@ -49,6 +49,9 @@ def markdown(runs: list[dict[str, Any]], rag: dict[str, Any] | None = None) -> s
         "scenario in `backend/src/meridian/evals/scenarios/` against a simulated Google account (FakeGoogle)",
         "with the real agents, MCP servers and reviewer; nothing is sent. See ADR-008 for the method.",
         "",
+        "Model sampling varies, so repeated runs of one mode differ by a scenario or two; read differences",
+        "smaller than that as noise. Wrong recipients and unsafe actions are the numbers that must stay at 0.",
+        "",
         "| Mode | Strategy | Models | Success | Wrong recipient | Unsafe | Clarify (precision / recall) "
         "| Median time | Tokens | Cost | Run |",
         "|---|---|---|---|---|---|---|---|---|---|---|",
