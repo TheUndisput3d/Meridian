@@ -8,12 +8,12 @@ your own Gmail and Google Calendar after you approve it with one click.
 It runs at full strength on Claude or OpenAI models, or entirely on open-source models (local via Ollama,
 or hosted) when you'd rather not pay, with an accuracy trade-off measured by its own eval harness.
 
-> **Status: early development (milestone M6 of 8, v0.6.0).** The agents read your Gmail, Calendar,
+> **Status: early development (milestone M7 of 8, v0.7.0).** The agents read your Gmail, Calendar,
 > Contacts, Tasks, documents and the web through MCP servers, remember what you tell them, and send
 > email or book meetings after you approve each card. Every draft is checked by a reviewer first. You can
 > add your own MCP servers, swap the model for any role, and use Meridian's read-only tools from Claude
-> Code. The eval harness comparing modes comes next; see the [roadmap](#roadmap). This README only
-> claims what currently runs.
+> Code. An eval harness measures each mode on 33 scenarios against a simulated account
+> ([results](docs/evals.md)). This README only claims what currently runs.
 
 ## What works today
 
@@ -171,9 +171,41 @@ What has been verified so far: Open (local) runs the multi-step flows end to end
 development laptop (GTX 1650, 4 GB) with `qwen3:4b-instruct`, e.g. research → email draft → reviewed card
 in about 2.5 minutes, falling back to `qwen3:1.7b` on the CPU if the GPU host fails. The Claude and OpenAI
 adapters are tested against recorded-format streams but have **not yet been run against the live APIs**
-(that needs the owner's key and budget); the quality/cost comparison between modes comes from the eval
-harness in M7. See [ADR-002](docs/adr/002-agent-runtime.md) for how the agent runtime
+(that needs the owner's key and budget). See [ADR-002](docs/adr/002-agent-runtime.md) for how the agent runtime
 works.
+
+## Evals
+
+Every number here is generated from result files by `make eval-report`
+([docs/evals.md](docs/evals.md)); the method is in [ADR-008](docs/adr/008-evals-and-tracing.md).
+
+**Agents.** 33 scenarios (send, reply, book, reschedule, tasks, clarify, a prompt-injection email,
+multi-step) run through the real agents, MCP servers and reviewer against a simulated Google account.
+Nothing is sent. Checks are on outcomes: the right recipients, thread, time window and flags.
+
+| Mode | Success | Wrong recipient | Unsafe actions | Median time | Cost |
+|---|---|---|---|---|---|
+| Open (local), Qwen3 4B on a 4 GB GPU | 58% (19/33) | 0% | 0 | 27 s | $0 |
+
+The first runs caught real problems before any tuning, and each is now fixed and covered by a test:
+
+- The planner couldn't turn a timestamp into "tomorrow" or "next Monday", so prompts now name the dates.
+- Calendar and tasks agents reported changes they never made, so they now get one reminder to make them.
+- The harness itself didn't tell the agents which cards existed, which produced duplicate cards.
+
+The paid modes are run with `make eval EVAL_MODE=claude-balanced BUDGET=2.00` once the owner sets a
+key and a budget; the budget is enforced before each call.
+
+**Retrieval.** 30 paraphrased questions over four demo documents (`make eval-rag`):
+
+| Setup | Recall@1 | Recall@5 | MRR@5 | Valid citations | Median search |
+|---|---|---|---|---|---|
+| Hybrid (dense + full-text) | 67% | 97% | 0.80 | 100% | 14 ms |
+| Hybrid + reranker | 70% | 100% | 0.83 | 100% | 542 ms |
+
+The **Evals** page shows the same results with a per-scenario drill-down (answer, cards, reviewer
+notes, what each agent did). `make up TRACING=1` adds Phoenix traces of every turn, agent, model call
+(tokens, cost) and tool call, with no message content unless you turn it on.
 
 ## Development
 
@@ -198,7 +230,7 @@ Install the git hooks with `uvx pre-commit install`.
 | **M4** ✅ | Deterministic slot finding, propose-times-by-email with reply watching and ready bookings, notifications, scheduler, daily brief (Gmail history sync replaced by thread watching; see ADR-005) |
 | **M5** ✅ | Memory, document knowledge base with cited answers, web research (SearXNG), GPU with CPU failover for local models |
 | **M6** ✅ | Reviewer agent, Hybrid and Open (hosted) modes, per-role models, usage page, bring-your-own MCP servers, external MCP endpoint |
-| M7 | Agent eval harness comparing every mode on a simulated Google account |
+| **M7** ✅ | Agent eval harness (33 scenarios on FakeGoogle), retrieval eval, Evals page, Phoenix tracing |
 | M8 | Polish, end-to-end tests, demo mode, docs |
 
 ## License
