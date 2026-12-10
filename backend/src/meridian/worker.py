@@ -35,6 +35,7 @@ from meridian.mcp_servers.memory import build_memory_server
 from meridian.observability.tracing import setup_tracing
 from meridian.settings import get_settings
 from meridian.workflows.brief import BRIEF_JOB, DailyBrief
+from meridian.workflows.clock import OwnerClock
 from meridian.workflows.followups import CHECK_JOB, FollowUpWatcher
 from meridian.workflows.scheduler import Schedule, Scheduler
 
@@ -90,7 +91,8 @@ async def main() -> None:
     ]
     if settings.daily_brief_at:
         schedules.append(Schedule("brief", BRIEF_JOB, daily_at=time.fromisoformat(settings.daily_brief_at)))
-    scheduler = Scheduler(db, schedules, settings.owner_timezone)
+    owner_clock = OwnerClock(db, hub, settings.owner_timezone)
+    scheduler = Scheduler(db, schedules, owner_clock.zone)
     base = f"{socket.gethostname()}:{os.getpid()}"
     workers = [
         Worker(
@@ -102,7 +104,7 @@ async def main() -> None:
         ),
         Worker(
             db,
-            {EXECUTE_JOB: executor, CHECK_JOB: watcher, BRIEF_JOB: DailyBrief(db, settings)},
+            {EXECUTE_JOB: executor, CHECK_JOB: watcher, BRIEF_JOB: DailyBrief(db, settings, owner_clock)},
             listen_dsn=settings.asyncpg_dsn,
             lease_seconds=60,
             name=f"{base}:actions",

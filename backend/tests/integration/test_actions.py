@@ -32,7 +32,8 @@ async def test_calling_send_creates_a_proposal_and_sends_nothing(box, clean_data
     async with box() as toolbox:
         outcome = await toolbox.call("mail", "gmail__send_email", SEND | {"approval_token": "smuggled"})
         assert not outcome.is_error
-        assert "not done yet" in outcome.content
+        assert "waiting for the owner's approval" in outcome.content
+        assert outcome.card == "c1"
         assert not [c for c in google.calls if c[0] == "send_message"]
 
         [proposal] = await proposals(clean_database)
@@ -91,6 +92,9 @@ async def test_event_changes_carry_the_current_event_and_unknown_ids_are_refused
 async def test_private_writes_run_and_are_logged(box, clean_database, google) -> None:
     async with box() as toolbox:
         outcome = await toolbox.call("tasks", "tasks__create_task", {"title": "Send the contract"})
+        # A write that needs no card is marked as a change; a look-up is not.
+        assert outcome.changed
+        assert not (await toolbox.call("tasks", "tasks__list_tasks", {})).changed
         assert not outcome.is_error
         assert any(c[0] == "create_task" for c in google.calls)
         async with clean_database.session() as session:
@@ -258,7 +262,9 @@ async def test_booking_an_event(api, box, clean_database, servers, google) -> No
 async def test_incomplete_or_malformed_calls_are_sent_back_to_the_agent(box, clean_database) -> None:
     async with box() as toolbox:
         missing = await toolbox.call(
-            "calendar", "calendar__create_event", {"title": "Sync", "start": "2027-01-15T14:00", "end": None}
+            "calendar",
+            "calendar__create_event",
+            {"title": "Sync", "start": "2027-01-15T14:00", "end": None, "attendees": []},
         )
         assert missing.is_error
         assert "missing required parameter(s): end" in missing.content
@@ -313,13 +319,15 @@ async def test_delete_task_cannot_be_called_without_approval(servers) -> None:
 async def test_booking_cards_carry_the_slots_found_in_the_run(box, clean_database) -> None:
     async with box() as toolbox:
         found = await toolbox.call(
-            "calendar", "calendar__find_slots", {"start": "2027-01-11", "end": "2027-01-15", "count": 3}
+            "calendar",
+            "calendar__find_slots",
+            {"attendees": [], "duration_minutes": 30, "start": "2027-01-11", "end": "2027-01-15", "count": 3},
         )
         assert not found.is_error, found.content
         await toolbox.call(
             "calendar",
             "calendar__create_event",
-            {"title": "Sync", "start": "2027-01-11T09:00", "end": "2027-01-11T09:30"},
+            {"title": "Sync", "start": "2027-01-11T09:00", "end": "2027-01-11T09:30", "attendees": []},
         )
     [proposal] = await proposals(clean_database)
     assert len(proposal.context["slots"]) == 3

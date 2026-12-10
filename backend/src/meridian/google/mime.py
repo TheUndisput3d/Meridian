@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from email.errors import MessageError
 from email.headerregistry import Address
 from email.message import EmailMessage
 from email.utils import formatdate
@@ -20,7 +21,8 @@ def check_address(address: str) -> str:
     address = address.strip()
     try:
         parsed = Address(addr_spec=address)
-    except (ValueError, IndexError) as error:
+    except (ValueError, IndexError, MessageError) as error:
+        # MessageError covers the header parser's own errors ("a@@b" raises HeaderParseError).
         raise InvalidMessage(f"{address!r} is not a valid email address") from error
     if not parsed.domain or "." not in parsed.domain or not parsed.username:
         raise InvalidMessage(f"{address!r} is not a valid email address")

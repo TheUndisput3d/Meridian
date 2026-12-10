@@ -62,11 +62,35 @@ def free_slots(
         candidate = _ceil(max(day_open, earliest), rules.step, day_open)
         while candidate + rules.duration <= min(day_close, window.end):
             slot = Interval(candidate, candidate + rules.duration)
-            padded = Interval(slot.start - rules.buffer, slot.end + rules.buffer)
+            # The gap before a slot is a preference for the times the finder picks. The time it
+            # was asked to search from is the caller's: free is enough. Asked for a meeting from
+            # 09:50, with a standup until 09:45, it skipped 09:50 and offered 10:20.
+            before = timedelta(0) if candidate == day_open else rules.buffer
+            padded = Interval(slot.start - before, slot.end + rules.buffer)
             if not any(padded.overlaps(b) for b in busy):
                 found.append(slot)
             candidate += rules.step
     return found
+
+
+def pick_nearest(
+    slots: list[Interval], day_start: time, day_end: time, count: int, tz: ZoneInfo
+) -> list[Interval]:
+    """For each day, the slot that reaches least outside the hours ``day_start`` to ``day_end``, up
+    to ``count`` days. For when nothing is free inside those hours: what is free closest to them."""
+
+    def outside(slot: Interval) -> timedelta:
+        start, end = slot.start.astimezone(tz), slot.end.astimezone(tz)
+        early = datetime.combine(start.date(), day_start, tz) - start
+        late = end - datetime.combine(start.date(), day_end, tz)
+        return max(early, late, timedelta(0))
+
+    best: dict[date, Interval] = {}
+    for slot in slots:
+        day = slot.start.astimezone(tz).date()
+        if day not in best or outside(slot) < outside(best[day]):
+            best[day] = slot
+    return [best[day] for day in sorted(best)][:count]
 
 
 def pick_spread(slots: list[Interval], count: int, tz: ZoneInfo) -> list[Interval]:

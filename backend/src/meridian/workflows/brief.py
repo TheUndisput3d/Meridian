@@ -7,7 +7,6 @@ as asking "what's on my plate today?" by hand.
 from __future__ import annotations
 
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from meridian.conversations.models import Conversation
 from meridian.conversations.service import ModeUnavailableError, resolve_mode, start_turn
@@ -17,6 +16,7 @@ from meridian.core.logging import get_logger
 from meridian.llm.overrides import effective_catalog
 from meridian.notifications.service import notify
 from meridian.settings import Settings
+from meridian.workflows.clock import OwnerClock
 
 log = get_logger(__name__)
 BRIEF_JOB = "brief.daily"
@@ -28,9 +28,10 @@ BRIEF_PROMPT = (
 
 
 class DailyBrief:
-    def __init__(self, db: Database, settings: Settings) -> None:
+    def __init__(self, db: Database, settings: Settings, clock: OwnerClock) -> None:
         self.db = db
         self.settings = settings
+        self.clock = clock
 
     async def __call__(self, job: ClaimedJob) -> None:
         await self.start()
@@ -43,7 +44,7 @@ class DailyBrief:
         except ModeUnavailableError as error:
             log.warning("brief.skipped", reason=error.title)
             return None
-        today = datetime.now(ZoneInfo(self.settings.owner_timezone))
+        today = datetime.now(await self.clock.zone())
         async with self.db.session() as session:
             conversation = Conversation(title=f"Daily brief · {today:%a %d %b}")
             session.add(conversation)

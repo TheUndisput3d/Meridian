@@ -5,10 +5,12 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta
+from typing import Annotated
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import WithJsonSchema
 
 from meridian.google.client import GoogleClient
 from meridian.google.mime import InvalidMessage
@@ -61,6 +63,42 @@ def zone(name: str) -> ZoneInfo:
         return ZoneInfo(name)
     except ZoneInfoNotFoundError as error:
         raise ToolError(f"Unknown timezone {name!r}; use an IANA name like Europe/London.") from error
+
+
+# Times a model gives a tool are what the owner's clock shows, with no UTC offset: the owner's
+# timezone is known here. A model that adds an offset out of habit ("...T14:00:00Z") moves the
+# event by the owner's distance from UTC, and nothing shows it while that distance is zero. The
+# pattern is what the model is told, and what a grammar-constrained model is held to. It is not
+# validated here: the times in a tool's own results carry their offset, and those are passed back
+# unchanged by the slot picker on a card and by the follow-up workflow.
+_DAY = "[0-9]{4}-[0-9]{2}-[0-9]{2}"
+_CLOCK = "T[0-9]{2}:[0-9]{2}(:[0-9]{2})?"
+
+
+def _local(pattern: str, description: str) -> WithJsonSchema:
+    return WithJsonSchema({"type": "string", "pattern": pattern, "description": description})
+
+
+LocalWhen = Annotated[
+    str,
+    _local(
+        f"^{_DAY}({_CLOCK})?$",
+        "a day, or a day and time on the owner's clock, with no offset: 2026-12-15 or 2026-12-15T14:00",
+    ),
+]
+LocalTime = Annotated[
+    str,
+    _local(f"^{_DAY}{_CLOCK}$", "day and time on the owner's clock, with no offset: 2026-12-15T14:00"),
+]
+LocalDay = Annotated[str, _local(f"^{_DAY}$", "a day: 2026-12-15")]
+LocalDayOrBlank = Annotated[str, _local(f"^({_DAY})?$", "a day: 2026-12-15; empty for none")]
+LocalTimeOrBlank = Annotated[
+    str,
+    _local(
+        f"^({_DAY}{_CLOCK})?$",
+        "day and time on the owner's clock, with no offset: 2026-12-15T14:00; empty to keep it",
+    ),
+]
 
 
 def parse_when(value: str, tz: ZoneInfo, *, end: bool = False) -> datetime:

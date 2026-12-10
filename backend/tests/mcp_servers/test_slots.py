@@ -26,6 +26,19 @@ def test_respects_working_hours_weekends_and_buffers() -> None:
     assert slots[-1].end == at(15, 17, 30)  # Friday's last slot; the weekend is skipped
 
 
+def test_the_time_asked_from_is_offered_when_it_is_free() -> None:
+    """A standup until 09:45 and a search from 09:50: the gap of five minutes is the caller's
+    business, and 09:50 is the first time offered. Later times still keep their gap."""
+    busy = [Interval(at(11, 9, 30), at(11, 9, 45)), Interval(at(11, 11), at(11, 12))]
+    from_ten_to = SlotRules(duration=timedelta(minutes=30), day_start=time(9, 50))
+    slots = free_slots(busy, window=Interval(at(11, 0), at(11, 23)), rules=from_ten_to, tz=TZ, now=NOW)
+    assert [s.start for s in slots[:3]] == [at(11, 9, 50), at(11, 10, 20), at(11, 12, 20)]
+    # A time that is taken is not offered because it was asked for.
+    taken = SlotRules(duration=timedelta(minutes=30), day_start=time(9, 30))
+    slots = free_slots(busy, window=Interval(at(11, 0), at(11, 23)), rules=taken, tz=TZ, now=NOW)
+    assert slots[0].start == at(11, 10)
+
+
 def test_never_offers_the_past_and_aligns_to_the_step() -> None:
     slots = free_slots([], window=Interval(at(11, 0), at(11, 23)), rules=RULES, tz=TZ, now=at(11, 13, 7))
     assert slots[0].start == at(11, 13, 30)

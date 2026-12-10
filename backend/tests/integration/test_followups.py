@@ -8,6 +8,7 @@ from sqlalchemy import select
 from meridian.actions.executor import ActionExecutor
 from meridian.mcp_host.hub_client import HubClient
 from meridian.notifications.models import Notification
+from meridian.workflows.clock import OwnerClock
 from meridian.workflows.followups import FollowUpWatcher
 from meridian.workflows.models import FollowUp, ScheduleRun
 from meridian.workflows.scheduler import Schedule, Scheduler
@@ -23,7 +24,9 @@ async def offer_times(api, box, db, *, to: str = "sam@northwind.example"):
     """The mail agent finds slots, then proposes an email offering them, awaiting the reply."""
     async with box() as toolbox:
         found = await toolbox.call(
-            "calendar", "calendar__find_slots", {"start": "2027-01-11", "end": "2027-01-15"}
+            "calendar",
+            "calendar__find_slots",
+            {"attendees": [], "duration_minutes": 30, "start": "2027-01-11", "end": "2027-01-15"},
         )
         assert not found.is_error
         specs = {s.name: s for s in await toolbox.tools_for("mail")}
@@ -33,6 +36,7 @@ async def offer_times(api, box, db, *, to: str = "sam@northwind.example"):
             toolbox,
             db,
             args={
+                "reply_to_thread_id": "",
                 "to": [to],
                 "subject": "Time for a sync?",
                 "body": "Would Monday 09:00, Tuesday 09:00 or Wednesday 09:00 work?",
@@ -119,8 +123,9 @@ async def test_scheduler_enqueues_each_period_once(clean_database) -> None:
         Schedule("followups", "followups.check", every=timedelta(minutes=2)),
         Schedule("brief", "brief.daily", daily_at=time(8, 0)),
     ]
-    first = Scheduler(clean_database, schedules, "Europe/London", clock=lambda: clock["now"])
-    second = Scheduler(clean_database, schedules, "Europe/London", clock=lambda: clock["now"])
+    london = OwnerClock(clean_database, None, "Europe/London").zone
+    first = Scheduler(clean_database, schedules, london, clock=lambda: clock["now"])
+    second = Scheduler(clean_database, schedules, london, clock=lambda: clock["now"])
     assert sorted(await first.tick()) == ["brief", "followups"]
     assert await second.tick() == []  # another worker, same period
     clock["now"] = now + timedelta(minutes=2)
@@ -137,20 +142,28 @@ async def test_an_email_to_someone_just_offered_slots_awaits_the_reply(box, clea
         await toolbox.call(
             "calendar",
             "calendar__find_slots",
-            {"start": "2027-01-11", "end": "2027-01-15", "attendees": ["sam@northwind.example"]},
+            {
+                "attendees": ["sam@northwind.example"],
+                "duration_minutes": 30,
+                "start": "2027-01-11",
+                "end": "2027-01-15",
+            },
         )
         await toolbox.call(
             "mail",
             "gmail__send_email",
-            {"to": ["sam@northwind.example"], "subject": "Sync?", "body": "Times?"},
+            {"reply_to_thread_id": "", "to": ["sam@northwind.example"], "subject": "Sync?", "body": "Times?"},
         )
         await toolbox.call(
-            "mail", "gmail__send_email", {"to": ["dana@acme.example"], "subject": "Unrelated", "body": "Hi"}
+            "mail",
+            "gmail__send_email",
+            {"reply_to_thread_id": "", "to": ["dana@acme.example"], "subject": "Unrelated", "body": "Hi"},
         )
         await toolbox.call(
             "mail",
             "gmail__send_email",
             {
+                "reply_to_thread_id": "",
                 "to": ["sam@northwind.example"],
                 "subject": "FYI",
                 "body": "No reply needed",

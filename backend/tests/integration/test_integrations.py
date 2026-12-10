@@ -221,7 +221,8 @@ async def test_approved_servers_go_to_the_integrations_agent_and_writes_need_app
         found = await toolbox.call("integrations", "x_notes__search_notes", {"query": "milk"})
         assert "<untrusted_content" in found.content
         added = await toolbox.call("integrations", "x_notes__add_note", {"text": "Call Sam"})
-        assert "not done yet" in added.content
+        assert "waiting for the owner's approval" in added.content
+        assert added.card == "c1"
     assert server.saved == []  # nothing ran without approval
     async with clean_database.session() as session:
         proposal = await session.scalar(select(Proposal))

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from typing import Any
@@ -55,14 +55,15 @@ class Scheduler:
         self,
         db: Database,
         schedules: list[Schedule],
-        timezone: str,
+        zone: Callable[[], Awaitable[ZoneInfo]],
         *,
         clock: Callable[[], datetime] = utcnow,
         interval: float = 30.0,
     ) -> None:
         self.db = db
         self.schedules = schedules
-        self.tz = ZoneInfo(timezone)
+        # Asked on every tick: the owner's timezone is their calendar's, and that can change.
+        self.zone = zone
         self.clock = clock
         self.interval = interval
         self._stop = asyncio.Event()
@@ -70,9 +71,12 @@ class Scheduler:
     async def tick(self) -> list[str]:
         """Enqueue every schedule that is due and not yet run this period; returns their names."""
         now = self.clock()
+        daily = any(schedule.daily_at is not None for schedule in self.schedules)
+        tz = await self.zone() if daily else EPOCH.tzinfo
+        assert isinstance(tz, ZoneInfo)
         started = []
         for schedule in self.schedules:
-            period = schedule.period(now, self.tz)
+            period = schedule.period(now, tz)
             if period is None:
                 continue
             async with self.db.session() as session:

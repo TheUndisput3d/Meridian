@@ -64,6 +64,13 @@ def mcp_toolbox_factory(
         ) as host:
             if host.changed and on_changed:
                 await on_changed(set(host.changed))
-            yield MCPToolBox(host, assignments, actions=actions(scope) if actions else None)
+            yield MCPToolBox(
+                host,
+                assignments,
+                actions=actions(scope) if actions else None,
+                seen_addresses=scope.seen_addresses,
+                cards=scope.cards,
+                turn_cards=scope.turn_cards,
+            )
 
     return open_toolbox

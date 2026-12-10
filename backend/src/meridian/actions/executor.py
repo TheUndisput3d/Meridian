@@ -15,8 +15,12 @@ import uuid
 from typing import Any, Protocol
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.actions.models import ActionLog, Proposal
+from meridian.conversations.models import Conversation
+from meridian.conversations.service import start_event_turn
+from meridian.conversations.transcript import add_event, card_label
 from meridian.core.db import Database
 from meridian.core.jobs import ClaimedJob
 from meridian.core.logging import get_logger
@@ -44,6 +48,37 @@ def _detail(result: dict[str, Any] | None) -> dict[str, Any]:
     if isinstance(event, dict):
         detail["event"] = {k: event.get(k) for k in ("id", "title", "start", "end", "html_link", "meet_link")}
     return detail
+
+
+async def _tell_conversation(
+    session: AsyncSession, proposal: Proposal, outcome: str, error: str | None
+) -> None:
+    """Put the outcome into the conversation's transcript. When the action did not go through, also
+    start a turn, so the assistant tells the owner what happened and what can be done about it."""
+    if proposal.conversation_id is None:
+        return
+    label = card_label(proposal.context, proposal.title)
+    if outcome == "succeeded":
+        await add_event(
+            session, proposal.conversation_id, f"{label} was approved by the owner and carried out."
+        )
+        return
+    if outcome == "failed":
+        text = (
+            f"{label} was approved by the owner, but it failed and nothing was sent or changed. "
+            f"The error: {error}"
+        )
+    else:
+        text = (
+            f"{label} was approved by the owner, but Meridian could not confirm whether it went through. "
+            f"The error: {error}"
+        )
+    await add_event(session, proposal.conversation_id, text)
+    conversation = await session.get(Conversation, proposal.conversation_id)
+    if conversation is not None and conversation.mode_id:
+        await start_event_turn(
+            session, conversation, text, meta={"kind": f"action_{outcome}", "proposal_id": str(proposal.id)}
+        )
 
 
 class External(Protocol):
@@ -82,6 +117,7 @@ class ActionExecutor:
                     "Actions are disabled: APPROVAL_SIGNING_KEY is not set.",
                 )
                 proposal.updated_at = utcnow()
+                await _tell_conversation(session, proposal, "failed", proposal.error)
                 return
             proposal.status = "executing"
             proposal.attempts += 1
@@ -126,6 +162,7 @@ class ActionExecutor:
                 if result and (server, tool) == ("gmail", "send_email"):
                     start_followup(session, proposal, result)
             if not retry:
+                await _tell_conversation(session, proposal, outcome, error)
                 session.add(
                     ActionLog(
                         proposal_id=proposal.id,

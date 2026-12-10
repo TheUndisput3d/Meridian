@@ -68,7 +68,7 @@ async def test_events_default_to_this_week(demo) -> None:
 async def test_tasks(demo) -> None:
     tasks = (await demo.get("/api/workspace/tasks")).json()["tasks"]
     assert tasks
-    assert not any(t["completed"] for t in tasks)
+    assert {t["status"] for t in tasks} == {"open"}
 
 
 async def test_unknown_thread_is_a_clean_error(demo) -> None:

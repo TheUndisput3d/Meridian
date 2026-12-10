@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.actions.models import Proposal
 from meridian.actions.review import ReviewFlag
+from meridian.conversations.transcript import add_event, card_content, card_label
 from meridian.core import jobs
 from meridian.core.models import utcnow
 from meridian.google.mime import InvalidMessage, check_address
@@ -98,7 +99,15 @@ class ProposalOut(BaseModel):
     origin_note: str
     review: list[ReviewFlag] = []
     status: Literal[
-        "pending", "approved", "executing", "succeeded", "failed", "unknown", "rejected", "expired"
+        "pending",
+        "approved",
+        "executing",
+        "succeeded",
+        "failed",
+        "unknown",
+        "rejected",
+        "expired",
+        "replaced",
     ]
     result: dict[str, Any] | None
     error: str | None
@@ -188,6 +197,12 @@ async def reject(session: AsyncSession, proposal_id: uuid.UUID, *, version: int)
     _check_current(proposal, version)
     proposal.status = "rejected"
     proposal.decided_at = proposal.updated_at = utcnow()
+    await add_event(
+        session,
+        proposal.conversation_id,
+        f"{card_label(proposal.context, proposal.title)} was cancelled by the owner. "
+        "Nothing was sent or changed.",
+    )
     return proposal
 
 
@@ -226,4 +241,10 @@ async def edit(
     proposal.kind, proposal.title = describe(proposal.server, proposal.tool, args)
     proposal.version += 1
     proposal.updated_at = utcnow()
+    await add_event(
+        session,
+        proposal.conversation_id,
+        f"The owner edited {card_label(proposal.context, proposal.title)} themselves. It is still waiting "
+        f"for their approval and now reads: {card_content(args)}",
+    )
     return proposal

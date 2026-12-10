@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from meridian.google.fake import FakeGoogle
-from meridian.google.mime import MAX_RECIPIENTS, InvalidMessage, build_mime
+from meridian.google.mime import MAX_RECIPIENTS, InvalidMessage, build_mime, check_address
 from meridian.google.models import (
     ConflictError,
     EventChanges,
@@ -226,3 +226,13 @@ async def test_rest_create_task_sends_rfc3339_due(rest, recorder) -> None:
     task = await rest.create_task(NewTask(list_id="L1", title="Send contract", due=date(2026, 12, 11)))
     assert task.due == date(2026, 12, 11)
     assert json.loads(recorder.requests[-1].content)["due"] == "2026-12-11T00:00:00.000Z"
+
+
+@pytest.mark.parametrize(
+    "address", ["zed@@nowhere", "rita 918@mail.example", "rita@918@mail.example", "a@b", "", "@x.com", "maya"]
+)
+def test_malformed_addresses_are_invalid_not_a_crash(address: str) -> None:
+    """The header parser raises its own error type for some of these ("a@@b"); every one of them
+    must come back as an invalid address the agent can be told about."""
+    with pytest.raises(InvalidMessage, match="not a valid email address"):
+        check_address(address)
