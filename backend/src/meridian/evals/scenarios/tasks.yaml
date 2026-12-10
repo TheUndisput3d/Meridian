@@ -7,7 +7,8 @@
         text_contains_any: [insurance]
 - id: tasks-complete
   category: tasks
-  request: Mark "Book dentist check-up" as done.
+  # An open task in the second list ("Home"), so the agent has to look beyond the default one.
+  request: I fixed the bike's brake, tick it off my list.
   expect:
     calls:
       - name: set_task_completed
