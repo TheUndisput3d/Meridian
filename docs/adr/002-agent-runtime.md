@@ -1,6 +1,6 @@
 # ADR-002: Agent runtime
 
-- Status: accepted
+- Status: accepted; decisions 1 and 5 superseded by [ADR-009](009-one-conversation-runtime.md)
 - Date: 2026-11-13
 - Milestone: M1
 

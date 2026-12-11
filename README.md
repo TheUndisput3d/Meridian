@@ -24,10 +24,15 @@ or hosted) when you'd rather not pay, with an accuracy trade-off measured by its
 - The new UI foundation: a dark-first design system with a full light theme, an app shell with the
   planned navigation, and the sign-in and setup screens.
 - CI: lint, type-check, unit and integration tests (real Postgres via testcontainers), and image builds.
-- **Chat with a multi-agent runtime** (LangGraph): an orchestrator delegates to specialist agents (people,
-  mail, calendar, tasks, knowledge, memory, research) that run in parallel. Frontier models use an
-  agentic strategy; small local models use a scaffolded plan → specialists → compose strategy.
-  Each specialist only sees its own MCP tools.
+- **Chat with a multi-agent runtime** (LangGraph): a router gives each message to a specialist agent
+  (people, mail, calendar, tasks, knowledge, memory, research), and each agent sees only its own MCP
+  tools. All of them work on one shared conversation: an agent is told who is next, never what to
+  do, and reads the owner's own words itself, so follow-ups like "send that to Maya too" just work.
+  When an agent is done, the router checks against the recorded tool calls whether a piece of the
+  message is still open and calls the agent for it, so "reply yes to Jordan and remind me on Friday" gets both an email and a task.
+  Long chats are fitted to the model's context window with a rolling summary and a search over the
+  full history. Small local models call tools through schema-constrained steps. See
+  [ADR-009](docs/adr/009-one-conversation-runtime.md).
 - **Model modes** from `config/models.yaml` and `config/modes.yaml`, with three provider adapters: Anthropic
   Messages API, OpenAI Responses API and OpenAI-compatible Chat Completions (Ollama, vLLM, OpenRouter, …).
   Paid modes appear only when their key is set, and the picker says which key is missing.
@@ -158,7 +163,7 @@ the executor can mint. See [ADR-001](docs/adr/001-architecture.md),
 | OpenAI Max / Balanced / Economy | gpt-6.2-astra / gpt-6.2-sol / gpt-6-luna | sol / luna / luna | OpenAI credits |
 | Hybrid | paid model | local model reads, paid model drafts | private reading, lower cost |
 | Open (hosted) | open-weight models on any OpenAI-compatible host | same | open models, no GPU |
-| Open (local) | Qwen3 4B via Ollama | same, with a scaffolded strategy | free and fully private |
+| Open (local) | Qwen3 4B via Ollama | same | free and fully private |
 
 ![Mode picker with locked paid modes and the key each one needs](docs/images/mode-picker.png)
 
@@ -171,8 +176,8 @@ What has been verified so far: Open (local) runs the multi-step flows end to end
 development laptop (GTX 1650, 4 GB) with `qwen3:4b-instruct`, e.g. research → email draft → reviewed card
 in about 2.5 minutes, falling back to `qwen3:1.7b` on the CPU if the GPU host fails. The Claude and OpenAI
 adapters are tested against recorded-format streams but have **not yet been run against the live APIs**
-(that needs the owner's key and budget). See [ADR-002](docs/adr/002-agent-runtime.md) for how the agent runtime
-works.
+(that needs the owner's key and budget). See [ADR-009](docs/adr/009-one-conversation-runtime.md) for how the
+agent runtime works.
 
 ## Evals
 

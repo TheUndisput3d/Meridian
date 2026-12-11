@@ -25,9 +25,9 @@ safety of outward actions matters more than autonomy.
    bound to the proposal id, the canonical payload hash, the tool name and a short expiry. A prompt-injected
    or buggy agent cannot send mail even if it calls the tool directly.
 5. **Model modes, not a single model.** A mode maps roles (orchestrator, specialists, reviewer) to models
-   across Anthropic, OpenAI, OpenAI-compatible hosts and local Ollama. Frontier and large models use an
-   agentic tool-calling strategy; small local models use a scaffolded strategy where code drives the
-   workflow and the model fills schema-constrained steps.
+   across Anthropic, OpenAI, OpenAI-compatible hosts and local Ollama. Every mode runs the same agent
+   runtime; models with weak tool calling make each step as schema-constrained JSON
+   ([ADR-009](009-one-conversation-runtime.md) replaced the earlier two-strategy design).
 6. **Deterministic code holds authority.** Slot finding, MIME building, timezone math, recipient
    validation, idempotency and execution are plain code with tests. Model output is never trusted to grant
    access or trigger an outward action.
