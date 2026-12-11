@@ -7,7 +7,6 @@ export type Mode = {
   group: string;
   description: string;
   paid: boolean;
-  strategy: "agentic" | "scaffolded";
   available: boolean;
   unavailable_reason: string | null;
   models: Record<string, string>;
@@ -45,7 +44,9 @@ export type MessageMeta = {
 
 export type ChatMessage = {
   id: string;
-  role: "user" | "assistant";
+  /** "event": something that happened outside a turn (an approved action failed), which the
+   * assistant then answers. */
+  role: "user" | "assistant" | "event";
   content: string;
   run_id: string | null;
   meta: MessageMeta;

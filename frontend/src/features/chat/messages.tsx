@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, Copy, OctagonX, RotateCw } from "lucide-react";
+import { AlertTriangle, Check, Copy, Info, OctagonX, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/brand";
@@ -18,6 +18,16 @@ export function UserMessage({ content }: { content: string }) {
       <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary-soft px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap break-words">
         {content}
       </div>
+    </div>
+  );
+}
+
+/** Something that happened outside a turn, which the assistant's next message answers. */
+export function EventNote({ content }: { content: string }) {
+  return (
+    <div className="flex items-start gap-2 rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground animate-rise">
+      <Info className="mt-0.5 size-4 shrink-0" />
+      <p className="min-w-0 break-words">{content}</p>
     </div>
   );
 }

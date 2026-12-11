@@ -8,7 +8,6 @@ const mode = (id: string, paid: boolean, available = true): Mode => ({
   group: "g",
   description: "",
   paid,
-  strategy: "agentic",
   available,
   unavailable_reason: null,
   models: {},

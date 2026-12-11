@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { api } from "@/lib/api/client";
 import { type ActionEntry, IN_FLIGHT, type Proposal } from "./types";
 
@@ -10,13 +11,27 @@ export const actionKeys = {
 
 /** One proposal, seeded from the chat or list data, polled while it is being carried out. */
 export function useProposal(initial: Proposal) {
-  return useQuery({
+  const qc = useQueryClient();
+  const query = useQuery({
     queryKey: actionKeys.proposal(initial.id),
     queryFn: () => api<Proposal>(`/api/proposals/${initial.id}`),
     initialData: initial,
     staleTime: 5_000,
     refetchInterval: (query) => (IN_FLIGHT.includes(query.state.data?.status ?? "pending") ? 1_000 : false),
   });
+  // When an approved action settles, its conversation may have more to show: if it failed, the
+  // assistant starts a reply about it. Refresh the conversation so that reply is picked up.
+  const status = query.data.status;
+  const previous = useRef(status);
+  const conversationId = initial.conversation_id;
+  useEffect(() => {
+    const was = previous.current;
+    previous.current = status;
+    if (conversationId && was !== status && IN_FLIGHT.includes(was) && !IN_FLIGHT.includes(status)) {
+      void qc.invalidateQueries({ queryKey: ["conversations", conversationId] });
+    }
+  }, [status, conversationId, qc]);
+  return query;
 }
 
 export function useProposals(status: "open" | "pending" | "all") {

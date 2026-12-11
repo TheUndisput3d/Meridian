@@ -15,9 +15,11 @@ function EntryRow({ entry }: { entry: TimelineEntry }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <span className="text-sm font-medium">{look.label}</span>
-          <span className="truncate text-sm text-muted-foreground" title={entry.goal}>
-            {entry.goal}
-          </span>
+          {entry.goal && (
+            <span className="truncate text-sm text-muted-foreground" title={entry.goal}>
+              {entry.goal}
+            </span>
+          )}
         </div>
         {entry.tools.length > 0 && (
           <div className="mt-1 flex flex-wrap gap-1">

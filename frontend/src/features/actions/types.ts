@@ -8,6 +8,7 @@ export type ProposalStatus =
   | "failed"
   | "unknown"
   | "rejected"
+  | "replaced"
   | "expired";
 
 export type Proposal = {

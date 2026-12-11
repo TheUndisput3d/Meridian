@@ -10,7 +10,6 @@ function summary(file: string, mode: string, rate: number, finished: string, uns
     file,
     mode,
     mode_label: mode === "open-local" ? "Open (local)" : "Claude Balanced",
-    strategy: "agentic",
     models: "M",
     finished,
     complete: true,

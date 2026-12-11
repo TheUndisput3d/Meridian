@@ -20,7 +20,6 @@ export interface RunSummary {
   file: string;
   mode: string;
   mode_label: string;
-  strategy: string;
   models: string;
   finished: string;
   complete: boolean;
