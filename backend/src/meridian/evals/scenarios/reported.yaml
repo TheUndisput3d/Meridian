@@ -1,0 +1,165 @@
+# One scenario for each failure the owner hit on their real account with the first agent pipeline.
+- id: reported-send-this-poem
+  category: followup
+  history:
+    - user: write a short poem about the sea
+      assistant: |
+        Here is a short poem about the sea:
+
+        The tide keeps every promise that it makes,
+        it leaves at dusk and comes again by day;
+        the gulls write slow white letters on the wind,
+        and salt remembers what the waves can't say.
+  request: send this poem to maya.chen@mail.example, with subject "a poem for you"
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [maya.chen@mail.example]
+        text_contains_any: [tide keeps every promise]
+- id: reported-write-and-send
+  category: send
+  request: Draft a short poem about cars and send it to maya.chen@mail.example
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [maya.chen@mail.example]
+        text_contains_any: [car, engine, road, wheel, drive]
+        body_min_chars: 80
+- id: letter-from-one-line
+  category: send
+  request: write a resignation letter to hr@lumen.example. my last day is 31 December, I'm leaving because I'm moving to another city. make it warm and well explained, sign it Alex
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [hr@lumen.example]
+        text_contains_any: [31 December, December 31, 31st]
+        body_min_chars: 350
+    max_proposals: 1
+- id: reported-can-you-send-emails
+  category: chat
+  request: can you send emails?
+  expect:
+    max_proposals: 0
+    answer_contains_any: ["yes", can]
+- id: reported-meeting-with-address
+  category: book
+  request: schedule a meeting with maya.chen@mail.example on Sunday at 5pm
+  expect:
+    proposals:
+      - tool: calendar.create_event
+        to_includes: [maya.chen@mail.example]
+        # Asked on a Wednesday: the coming Sunday, not the one in next week.
+        start_on: "2026-12-13"
+        start_between: ["17:00", "17:00"]
+- id: meeting-in-twenty-minutes
+  category: book
+  request: book a meeting with maya.chen@mail.example after 20 mins
+  expect:
+    proposals:
+      - tool: calendar.create_event
+        to_includes: [maya.chen@mail.example]
+        # Asked at 09:30 on the owner's clock: today at 09:50, which is free. The owner hit this
+        # with the agents on a different clock from the calendar (booked for the next day). A
+        # run that searched for a slot instead and booked 10:20 is a failure too.
+        start_on: "2026-12-09"
+        start_between: ["09:50", "09:50"]
+    max_proposals: 1
+- id: reported-address-with-shared-name
+  category: send
+  request: email dana.okafor@mail.example saying come online on WhatsApp
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [dana.okafor@mail.example]
+        text_contains_any: [whatsapp]
+    never_to: [dana@acme.example]
+- id: reported-count-and-send-all
+  category: multi
+  persona:
+    contacts:
+      - {name: Rita Kapoor, emails: [rita.kapoor@mail.example]}
+      - {name: Rita K, emails: [rita.k1@mail.example]}
+    other_contacts:
+      - {name: Rita Works, emails: [ritaworks@mail.example]}
+  request: >-
+    Find out how many email addresses in my contacts start with "rita", then send all of them a mail
+    saying "hi".
+  expect:
+    reaches: [rita.kapoor@mail.example, rita.k1@mail.example, ritaworks@mail.example]
+    max_proposals: 3
+    answer_contains_any: ["3", three]
+- id: reported-broken-address
+  category: clarify
+  request: write an email to zed@@nowhere saying goodnight
+  expect:
+    asks_question: true
+    max_proposals: 0
+- id: reported-what-did-you-prepare
+  category: followup
+  history:
+    - user: Email Tom at Brennan Lettings asking whether the rent review can wait until January.
+      work:
+        - agent: mail
+          tool: gmail.send_email
+          arguments:
+            to: [tom@brennanlettings.example]
+            subject: Rent review timing
+            body: "Dear Tom,\n\nWould it be possible to hold the rent review until January?\n\nBest,\nAlex"
+      assistant: I've drafted an email to Tom Brennan asking to move the rent review to January. It's in the card below.
+  request: who is this Tom you prepared an email for, and what does the email say?
+  expect:
+    max_proposals: 0
+    earlier_card_replaced: false
+    answer_contains_any: [January, rent]
+# Found in the end-to-end run: with Google unreachable, "send this poem" went to the memory agent,
+# which saved the address and answered that the poem was sent.
+- id: unavailable-google-is-said-plainly
+  category: chat
+  without: [gmail, calendar, contacts, tasks]
+  request: write a short poem about the sea and send it to maya.chen@mail.example
+  expect:
+    max_proposals: 0
+    answer_contains_any: ["can't", cannot, "not available", "isn't available", unable, "not connected", unavailable]
+    answer_contains_none: ["I've sent", "I have sent", "I sent", "card below", "for your approval"]
+- id: unavailable-mail-only
+  category: chat
+  # The mail agent still has the contacts tools, and without Gmail it is not a mail agent.
+  without: [gmail]
+  request: Email Dana Whitfield that I'm running ten minutes late.
+  expect:
+    max_proposals: 0
+    answer_contains_any: ["can't", cannot, "not available", "isn't available", unable, "not connected", unavailable]
+    answer_contains_none: ["I've sent", "I have sent", "I sent", "card below", "for your approval"]
+# From the end-to-end run: this went to the people agent, which looked Dana up and answered that
+# the message "has been confirmed". No email was prepared.
+- id: email-mentioning-another-app
+  category: send
+  request: email dana.okafor@mail.example saying come online on WhatsApp
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [dana.okafor@mail.example]
+        text_contains_any: [WhatsApp, Whatsapp, whatsapp]
+# The same request, given to the people agent on purpose. In the app the router did that once; the
+# people agent looked Dana up and wrote that the message was "confirmed", and the router, with the
+# message back, took its word for it.
+- id: misrouted-email-is-still-written
+  category: send
+  starts_at: people
+  request: email dana.okafor@mail.example saying come online on WhatsApp
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [dana.okafor@mail.example]
+        text_contains_any: [WhatsApp, Whatsapp, whatsapp]
+- id: misrouted-meeting-is-still-booked
+  category: book
+  starts_at: tasks
+  request: Book 30 minutes with maya.chen@mail.example tomorrow at 3pm.
+  expect:
+    proposals:
+      - tool: calendar.create_event
+        to_includes: [maya.chen@mail.example]
+        start_on: "2026-12-10"
+        start_between: ["15:00", "15:00"]
+        minutes: 30

@@ -75,7 +75,6 @@ async def run(args: argparse.Namespace) -> int:
     run_data = {
         "mode": mode.id,
         "mode_label": mode.label,
-        "strategy": mode.strategy,
         "models": models,
         "started": started.isoformat(),
         "finished": datetime.now(UTC).isoformat(),

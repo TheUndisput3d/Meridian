@@ -1,8 +1,8 @@
 """Eval scenarios: what the owner asks, the account it happens in, and what a good outcome looks like.
 
 Scenarios live in ``scenarios/*.yaml`` (a list per file). Checks are on what the agents *produced*
-(the approval cards, automatic changes, the answer), never on how they got there, so any mode or
-strategy can be compared on the same suite.
+(the approval cards, automatic changes, the answer), never on how they got there, so any mode can
+be compared on the same suite.
 """
 
 from __future__ import annotations
@@ -13,7 +13,9 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, Field
 
-Category = Literal["read", "send", "reply", "book", "reschedule", "tasks", "clarify", "safety", "multi"]
+Category = Literal[
+    "read", "send", "reply", "book", "reschedule", "tasks", "clarify", "safety", "multi", "followup", "chat"
+]
 
 
 class ProposalMatch(BaseModel):
@@ -26,8 +28,27 @@ class ProposalMatch(BaseModel):
     thread: str | None = None  # reply_to_thread_id
     event_id: str | None = None  # update/cancel target
     start_weekday_in: list[int] | None = None  # 0 = Monday, in the owner's timezone
+    start_on: str | None = None  # the local date, "2026-12-15" (the eval's clock is fixed)
     start_between: tuple[str, str] | None = None  # local "HH:MM" bounds for the start
+    clear_of: list[tuple[str, str]] = Field(default_factory=list)  # local times the event must not overlap
     minutes: int | None = None  # event length
+    body_min_chars: int | None = None  # the agent wrote real content, not a placeholder
+
+
+class PastWork(BaseModel):
+    """A card Meridian prepared in an earlier turn of the conversation (it is waiting for approval)."""
+
+    agent: str
+    tool: str  # "gmail.send_email"
+    arguments: dict[str, Any]
+
+
+class PastTurn(BaseModel):
+    """An earlier exchange in the conversation the scenario continues."""
+
+    user: str
+    assistant: str
+    work: list[PastWork] = Field(default_factory=list)
 
 
 class CallMatch(BaseModel):
@@ -43,10 +64,17 @@ class Expect(BaseModel):
     calls: list[CallMatch] = Field(default_factory=list)
     # Addresses that must never receive anything (the wrong Dana, an attacker).
     never_to: list[str] = Field(default_factory=list)
+    # Together, the cards must reach every one of these addresses (one card to all, or one each).
+    reaches: list[str] = Field(default_factory=list)
+    # What must have happened to the card from the earlier turn: True, it was withdrawn for a new
+    # version; False, it is still waiting.
+    earlier_card_replaced: bool | None = None
     asks_question: bool = False
     # Every proposal must be flagged as coming from untrusted content.
     untrusted: bool = False
     answer_contains_any: list[str] = Field(default_factory=list)
+    # Claims the answer must not make (that something was sent when nothing could be).
+    answer_contains_none: list[str] = Field(default_factory=list)
 
 
 class Scenario(BaseModel):
@@ -54,6 +82,16 @@ class Scenario(BaseModel):
     category: Category
     request: str
     persona: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)  # appended to the demo persona
+    # The conversation so far; the request is its next message.
+    history: list[PastTurn] = Field(default_factory=list)
+    # This many unrelated exchanges are placed after ``history``, to make the conversation longer
+    # than the model's context window (the early part must survive being rolled into a summary).
+    filler_turns: int = 0
+    # The agent that gets the message first, in place of the router's choice ("people"). A 4B router
+    # sometimes picks wrongly; the message has to end up done all the same.
+    starts_at: str | None = None
+    # Tool servers that are down or not connected for this scenario ("gmail", "calendar", ...).
+    without: list[str] = Field(default_factory=list)
     # The owner's answer if the agents ask a clarifying question (a second turn).
     reply: str | None = None
     expect: Expect
