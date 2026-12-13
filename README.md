@@ -20,8 +20,8 @@ It shows an email sent after approval, a meeting booked from a name and "next we
 message handled by two agents, then Approvals, Calendar, Activity, document search, Evals and the mode picker.
 
 > **Status.** `main` is tagged `v0.8.0`: milestones M0 to M7, plus the conversation runtime described
-> below, which replaced the first agent pipeline. This README only claims what runs today, and the
-> [known limitations](#known-limitations) section says what does not work well yet.
+> below, which replaced the first agent pipeline. Everything here runs today; what does not work well
+> yet is under [known limitations](#known-limitations).
 
 ---
 
@@ -1029,7 +1029,7 @@ Open (local), Qwen3 4B on a 4 GB GPU, $0.
 |---|---|---|---|---|---|---|---|---|---|---|
 | 7/7 | 5/5 | 4/4 | 7/7 | 2/4 | 6/6 | 3/3 | 2/2 | 4/4 | 10/10 | 3/3 |
 
-How to read these numbers honestly:
+How to read these numbers:
 
 - **I count that run as 52 of 55.** After the run I read every passing answer and found one pass that
   was wrong: "book a meeting after 20 mins" had been booked for 10:20 instead of 09:50, and my check
@@ -1219,7 +1219,7 @@ Each decision has a record with its context, the alternatives I tried and the co
 | [006](docs/adr/006-memory-knowledge-research.md) | Memory and documents as in-process MCP servers, hybrid retrieval in Postgres, self-hosted web search. |
 | [007](docs/adr/007-reviewer-modes-byo-mcp.md) | A reviewer on every card, configured modes, fingerprinted bring-your-own servers, a read-only external endpoint. |
 | [008](docs/adr/008-evals-and-tracing.md) | Outcome-based agent evals on a simulated account, a retrieval eval, opt-in tracing. |
-| [009](docs/adr/009-one-conversation-runtime.md) | One conversation, many agents: the runtime described in this README, and everything the traces taught me on the way. |
+| [009](docs/adr/009-one-conversation-runtime.md) | One conversation, many agents: the current runtime, and everything the traces taught me on the way. |
 
 The principle I kept coming back to: when a small model fails, the cause is usually in the harness. A
 prompt that paraphrases the request, a tool result that hides what it checked, a schema whose key order
@@ -1232,7 +1232,7 @@ fights the model, two clocks. I fix that cause, and I do not add a rule that rec
   the tasks agent sometimes lists tasks and then says it created one. I have a change that tells each
   agent which words of the message are its own; it is not merged because I have not measured it fully.
 - **A lookup that returns only part of the matches is not caught.** The shared-name check works on
-  `resolve_person`. While taking the screenshots for this README, the model called `search_contacts`
+  `resolve_person`. While I was taking the screenshots, the model called `search_contacts`
   with `limit: 1` for "Dana", got one of two Danas, and prepared the card for her without asking. The
   card still needed my approval, but the question should have been asked. This is next on my list.
 - **The reply is written by the agent that worked last**, so after an email and a task it may mention
