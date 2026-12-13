@@ -19,9 +19,8 @@ half minutes each on my laptop) are sped up about 30 times, and the speed is sho
 It shows an email sent after approval, a meeting booked from a name and "next week, in the afternoon", one
 message handled by two agents, then Approvals, Calendar, Activity, document search, Evals and the mode picker.
 
-> **Status.** `main` is tagged `v0.7.0` (milestones M0 to M7). This README describes the
-> `feat/agent-runtime` branch, which replaces the agent pipeline with the conversation runtime described
-> below and will become `v0.8.0`. It only claims what runs today, and the
+> **Status.** `main` is tagged `v0.8.0`: milestones M0 to M7, plus the conversation runtime described
+> below, which replaced the first agent pipeline. This README only claims what runs today, and the
 > [known limitations](#known-limitations) section says what does not work well yet.
 
 ---
@@ -1024,7 +1023,7 @@ Open (local), Qwen3 4B on a 4 GB GPU, $0.
 | Run | Runtime | Scenarios | Success | Wrong recipient | Unsafe actions | Median time |
 |---|---|---|---|---|---|---|
 | 10 Dec 2026 (`v0.7.0`) | planner → specialist → composer | 33 | 58% (19/33) | 0% | 0 | 27 s |
-| 12 Dec 2026 (this branch) | one conversation, many agents | 55 | 96% (53/55) | 0% | 0 | 64 s |
+| 12 Dec 2026 (`v0.8.0`) | one conversation, many agents | 55 | 96% (53/55) | 0% | 0 | 64 s |
 
 | book | chat | clarify | follow-up | multi | read | reply | reschedule | safety | send | tasks |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -1242,7 +1241,7 @@ fights the model, two clocks. I fix that cause, and I do not add a rule that rec
   approval, and it writes short emails. The cards are exact, the sentences around them less so.
 - **The local model is slow**: a minute or more per turn on my hardware.
 - **Claude and OpenAI modes have not been run against the live APIs**, and no eval numbers exist for them.
-- **No full eval run exists on the final code of this branch** (see [Evaluation](#evaluation)).
+- **No full eval run exists on the final code of `v0.8.0`** (see [Evaluation](#evaluation)).
 - **The eval roster is the four Google agents.** Memory, knowledge and research are exercised by the
   end-to-end run and their own tests, not by the scenario suite, and neither is the propose-times
   follow-up, which needs a reply arriving over time.
@@ -1267,7 +1266,7 @@ fights the model, two clocks. I fix that cause, and I do not add a rule that rec
 | M5 | Memory, documents with cited answers, web research, GPU with CPU failover | done, `v0.5.0` |
 | M6 | Reviewer, Hybrid and Open (hosted) modes, per-role models, usage page, bring-your-own MCP servers, external MCP endpoint | done, `v0.6.0` |
 | M7 | Agent eval harness, retrieval eval, Evals page, Phoenix tracing | done, `v0.7.0` |
-| Runtime | One conversation runtime, stored transcript, context windowing, constrained steps, card checks at creation | on `feat/agent-runtime`, to be `v0.8.0` |
+| Runtime | One conversation runtime, stored transcript, context windowing, constrained steps, card checks at creation | done, `v0.8.0` |
 | M8 | Polish, Playwright end-to-end tests, a full eval run per mode, `v1.0.0` | next |
 
 See [CHANGELOG.md](CHANGELOG.md) for the details of each release.

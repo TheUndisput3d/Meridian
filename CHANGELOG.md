@@ -6,7 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-The agent pipeline was replaced after the first real use showed it losing context between model
+## [0.8.0] - 2026-12-13
+
+One conversation runtime. The agent pipeline was replaced after the first real use showed it losing context between model
 calls. See [ADR-009](docs/adr/009-one-conversation-runtime.md).
 
 ### Changed
@@ -115,6 +117,13 @@ calls. See [ADR-009](docs/adr/009-one-conversation-runtime.md).
   shared the first name.
 - An identical tool call that keeps failing is stopped after two attempts.
 - The conversation API rejected any message that was not from the user or the assistant.
+
+### Docs
+- The README is rewritten in the first person and covers the whole system: architecture, a request's
+  path, the runtime, the tool layer, approvals, the security model, the data model, the evaluation and
+  the known limitations, with 14 Mermaid diagrams and new screenshots.
+- A 78-second demo video (`docs/demo/`), recorded in demo mode on the local model.
+- `docs/evals.md` and the Evals page show the 55-scenario run on this runtime.
 
 ## [0.7.0] - 2026-12-10
 
