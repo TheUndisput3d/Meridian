@@ -59,11 +59,15 @@ async def test_recall_finds_people_and_facts_by_words(clean_database) -> None:
 async def test_owner_note_summarises_memory(clean_database) -> None:
     async with clean_database.session() as s:
         assert await service.owner_note(s) == ""
+        # Until the owner saves a name, the one they signed up with is used.
+        assert await service.owner_note(s, account_name="Alex") == "Name: Alex"
         await service.update_profile(s, {"name": "Alex Morgan", "signature": "Alex"})
         await service.set_alias(s, "my landlord", "tom@lettings.example", "Tom Hale")
         await service.remember(s, "Is vegetarian.")
         note = await service.owner_note(s)
     assert "Name: Alex Morgan" in note
+    async with clean_database.session() as s:
+        assert "Name: Alex Morgan" in await service.owner_note(s, account_name="Someone Else")
     assert "Signs emails as: Alex" in note
     assert '"my landlord" = Tom Hale <tom@lettings.example>' in note
     assert "- Is vegetarian." in note

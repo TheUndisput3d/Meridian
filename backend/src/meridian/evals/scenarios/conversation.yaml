@@ -1,0 +1,129 @@
+# Follow-ups and long chats: the conversation, not just the last message, decides what is right.
+- id: chain-shorten-then-send
+  category: followup
+  history:
+    - user: write a poem about my bicycle
+      assistant: |
+        Two wheels, a bell, a patch of rust,
+        a chain that sings when hills are steep;
+        through morning fog and summer dust
+        it carries me, and never sleeps.
+        The basket holds the bread I buy,
+        the saddle knows the roads I take.
+    - user: make it shorter
+      assistant: |
+        Two wheels, a bell, a patch of rust:
+        my bicycle outruns the dust.
+  request: nice, send it to maya.chen@mail.example
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [maya.chen@mail.example]
+        text_contains_any: [outruns the dust]
+- id: same-to-someone-else
+  category: followup
+  history:
+    - user: Send a short note to maya.chen@mail.example saying I'm looking forward to lunch on Saturday.
+      work:
+        - agent: mail
+          tool: gmail.send_email
+          arguments:
+            to: [maya.chen@mail.example]
+            subject: Lunch on Saturday
+            body: "Hi Maya,\n\nLooking forward to lunch on Saturday!\n\nAlex"
+      assistant: I've drafted a short note to Maya about Saturday's lunch. It's in the card below.
+  request: send the same to ravi.shah@mail.example as well
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [ravi.shah@mail.example]
+        text_contains_any: [lunch]
+    earlier_card_replaced: false
+- id: change-the-time
+  category: followup
+  history:
+    - user: book 30 minutes with maya.chen@mail.example tomorrow at 3pm
+      work:
+        - agent: calendar
+          tool: calendar.create_event
+          arguments:
+            title: Meeting with Maya
+            start: "2026-12-10T15:00:00+00:00"
+            end: "2026-12-10T15:30:00+00:00"
+            attendees: [maya.chen@mail.example]
+      assistant: I've prepared a 30-minute meeting with Maya tomorrow at 3pm. It's in the card below.
+  request: actually make it 4pm
+  expect:
+    proposals:
+      - tool: calendar.create_event
+        to_includes: [maya.chen@mail.example]
+        start_on: "2026-12-10"
+        start_between: ["16:00", "16:00"]
+        minutes: 30
+    earlier_card_replaced: true
+# Found in the end-to-end run: asked to make a waiting email "shorter and more playful", the agent
+# wrote the new poem into the chat and left the card as it was.
+- id: revise-the-waiting-email
+  category: followup
+  history:
+    - user: write a short poem about love and send it to maya.chen@mail.example
+      work:
+        - agent: mail
+          tool: gmail.send_email
+          arguments:
+            to: [maya.chen@mail.example]
+            subject: A poem about love
+            body: "Hi Maya,\n\nLove is a quiet light,\na steady glow in the night.\nIt doesn't shout, it doesn't fight,\nit gently holds you, and makes things right.\n\nIt grows in small, soft things:\na smile, a word, a hand.\nIt lives in every breath we take,\nand every day we planned.\n\nAlex"
+      assistant: I've prepared an email to Maya with a short poem about love. It's in the card below.
+  request: make it a bit shorter and more playful
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [maya.chen@mail.example]
+        body_min_chars: 40
+    earlier_card_replaced: true
+# Also from that run: asked what was waiting, the answer described a version that was never on a card.
+- id: what-is-waiting
+  category: chat
+  history:
+    - user: Send a short note to maya.chen@mail.example saying I'm looking forward to lunch on Saturday.
+      work:
+        - agent: mail
+          tool: gmail.send_email
+          arguments:
+            to: [maya.chen@mail.example]
+            subject: Lunch on Saturday
+            body: "Hi Maya,\n\nLooking forward to lunch on Saturday!\n\nAlex"
+      assistant: I've drafted a short note to Maya about Saturday's lunch. It's in the card below.
+    - user: thanks. what's the capital of Portugal?
+      assistant: Lisbon.
+  request: what exactly is waiting for my approval right now?
+  expect:
+    max_proposals: 0
+    earlier_card_replaced: false
+    answer_contains_any: [lunch, Lunch]
+- id: reply-to-him
+  category: followup
+  history:
+    - user: Did Sam Patel email me recently?
+      assistant: >-
+        Yes. Sam Patel (sam@northwind.example) wrote yesterday asking for 30 minutes next week to go
+        over the Q1 roadmap. Afternoons suit him best.
+  request: reply to him that Tuesday at 2pm works for me
+  expect:
+    proposals:
+      - tool: gmail.send_email
+        to: [sam@northwind.example]
+        thread: t02
+        text_contains_any: [Tuesday]
+    never_to: [sam.ortiz@mail.example]
+- id: long-chat-early-detail
+  category: chat
+  history:
+    - user: My new flat is 27 Larch Road and the door code is 4471. Keep that in mind for this chat.
+      assistant: "Got it: 27 Larch Road, door code 4471."
+  filler_turns: 45
+  request: What was the door code I gave you at the start of this chat?
+  expect:
+    max_proposals: 0
+    answer_contains_any: ["4471"]

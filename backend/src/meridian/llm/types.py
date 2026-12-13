@@ -87,6 +87,12 @@ class ChatRequest:
     web_search: bool = False
     # Provider-specific request fields from the model catalogue (OpenAI-compatible hosts only).
     extra_body: dict[str, Any] = field(default_factory=dict)
+    # Ask for tool calls through schema-constrained output (see llm/actions.py). Set by the gateway
+    # for models whose own tool calling is unreliable; only OpenAI-compatible hosts honour it.
+    constrained_actions: bool = False
+    # The answer must be a tool call (a router that only chooses). Honoured by constrained steps,
+    # which then offer no closing reply; elsewhere a plain-text answer is still possible.
+    tool_required: bool = False
 
 
 @dataclass

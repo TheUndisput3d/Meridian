@@ -29,7 +29,19 @@ class SendResult(BaseModel):
 class ThreadView(BaseModel):
     id: str
     subject: str
+    reply_to: list[str] = []  # who a reply in this thread goes to
+    owner: str = ""  # the owner's own address, which a reply is never sent to
     messages: list[Message]
+
+
+def reply_recipients(messages: list[Message], owner: str) -> list[str]:
+    """Who a reply goes to, as a mail client works it out: the sender of the latest message somebody
+    else wrote. If the owner wrote all of them, it is whoever the latest one was sent to."""
+    mine = owner.strip().lower()
+    for message in reversed(messages):
+        if message.sender.email.strip().lower() != mine:
+            return [message.sender.email]
+    return [p.email for p in messages[-1].to] if messages else []
 
 
 def build_gmail_server(google: GoogleSource, approvals: ApprovalVerifier | None = None) -> MCPServer:
@@ -52,10 +64,24 @@ def build_gmail_server(google: GoogleSource, approvals: ApprovalVerifier | None 
         older_than:1m, in:inbox, in:sent, label:important. Plain words match the sender, subject and
         body. Examples: "from:dana is:unread", "invoice newer_than:30d", "in:sent to:sam".
         """
+        limit = max(1, min(max_results, 25))
+        note = ""
         async with google_errors():
             client = await google()
-            messages = await client.search_messages(query, max(1, min(max_results, 25)))
-        note = "" if messages else "No messages matched. Try fewer words or a longer time range."
+            messages = await client.search_messages(query, limit)
+            if not messages:
+                # A query with many conditions often matches nothing because of one of them. Say so,
+                # and show what the who-part alone finds, so the next search can start from there.
+                who = " ".join(t for t in query.split() if t.lower().startswith(("from:", "to:", "cc:")))
+                if who and who != query.strip():
+                    messages = await client.search_messages(who, limit)
+                if messages:
+                    note = (
+                        f"Nothing matched all of {query!r}. These are the newest messages for {who!r} "
+                        "alone; the one you are looking for may be among them."
+                    )
+                else:
+                    note = "No messages matched. Try fewer words or a longer time range."
         return SearchResult(messages=messages, note=note)
 
     @server.tool(annotations=READ_ONLY)
@@ -64,32 +90,44 @@ def build_gmail_server(google: GoogleSource, approvals: ApprovalVerifier | None 
         async with google_errors():
             client = await google()
             thread = await client.get_thread(thread_id)
+            owner = (await client.profile()).email
         messages = [
             m.model_copy(
                 update={
                     "body": m.body[:MAX_BODY_CHARS]
-                    + ("\n[truncated]" if len(m.body) > MAX_BODY_CHARS else "")
+                    + ("\n[truncated]" if len(m.body) > MAX_BODY_CHARS else ""),
+                    # A mail header for threading. It is no use to a reader, and it looks like an address.
+                    "rfc822_message_id": "",
                 }
             )
             for m in thread.messages
         ]
-        return ThreadView(id=thread.id, subject=thread.subject, messages=messages)
+        return ThreadView(
+            id=thread.id,
+            subject=thread.subject,
+            reply_to=reply_recipients(thread.messages, owner),
+            owner=owner,
+            messages=messages,
+        )
 
     @server.tool(annotations=OUTWARD)
     async def send_email(
+        reply_to_thread_id: str,
         to: list[str],
         subject: str,
         body: str,
         cc: list[str] | None = None,
-        reply_to_thread_id: str = "",
         approval_token: str = "",
     ) -> SendResult:
         """Send an email from the owner's Gmail. Needs the owner's approval; calling it proposes the email.
 
-        to / cc: exact email addresses, resolved beforehand (never guess one).
+        reply_to_thread_id: "" for a new email. To answer an email, the thread_id it has in
+        search_messages; the reply is then threaded under the latest message.
+        to: exact email addresses (never guess one). For a reply give []: it goes to the person who
+        wrote the email being answered. Name addresses in a reply only to send it to someone else.
+        subject: for a reply, the thread's subject with "Re: " in front.
         body: plain text, written in the owner's voice, signed with the owner's first name.
-        reply_to_thread_id: set it to answer an existing thread (from search_messages); the email is then
-        threaded under the latest message. Use the thread's subject with "Re: " in front.
+        cc: exact email addresses to copy in, or [].
         """
         approval = approvals.check(
             "gmail",

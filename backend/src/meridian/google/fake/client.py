@@ -56,6 +56,8 @@ class _Query:
     unread: bool | None = None
     newer_than: timedelta | None = None
     older_than: timedelta | None = None
+    # "a OR b" groups: for each group, one of its alternatives has to match.
+    any_of: list[list[_Query]] = field(default_factory=list)
 
 
 _DURATION = re.compile(r"^(\d+)([dhmy])$")
@@ -67,35 +69,58 @@ def _duration(value: str) -> timedelta | None:
     return int(match.group(1)) * _UNITS[match.group(2)] if match else None
 
 
+def _add(q: _Query, token: str) -> None:
+    key, sep, value = token.partition(":")
+    key = key.lower()
+    value = value.strip().lower()
+    if not sep or not value:
+        q.terms.append(token.lower())
+    elif key == "from":
+        q.sender.append(value)
+    elif key in ("to", "cc"):
+        q.to.append(value)
+    elif key == "subject":
+        q.subject.append(value)
+    elif key in ("label", "in"):
+        q.labels.append({"inbox": "inbox", "sent": "sent"}.get(value, value))
+    elif key == "is" and value in ("unread", "read"):
+        q.unread = value == "unread"
+    elif key == "newer_than":
+        q.newer_than = _duration(value)
+    elif key == "older_than":
+        q.older_than = _duration(value)
+    else:
+        q.terms.append(token.lower())
+
+
 def parse_query(query: str) -> _Query:
-    """Parse the Gmail search operators FakeGoogle supports. Unknown operators are free text."""
+    """Parse the Gmail search operators FakeGoogle supports. Unknown operators are free text.
+    As in Gmail, terms are ANDed, and ``a OR b OR c`` matches any one of them."""
     q = _Query()
     try:
         tokens = shlex.split(query)
     except ValueError:
         tokens = query.split()
-    for token in tokens:
-        key, sep, value = token.partition(":")
-        key = key.lower()
-        value = value.strip().lower()
-        if not sep or not value:
-            q.terms.append(token.lower())
-        elif key == "from":
-            q.sender.append(value)
-        elif key in ("to", "cc"):
-            q.to.append(value)
-        elif key == "subject":
-            q.subject.append(value)
-        elif key in ("label", "in"):
-            q.labels.append({"inbox": "inbox", "sent": "sent"}.get(value, value))
-        elif key == "is" and value in ("unread", "read"):
-            q.unread = value == "unread"
-        elif key == "newer_than":
-            q.newer_than = _duration(value)
-        elif key == "older_than":
-            q.older_than = _duration(value)
-        else:
-            q.terms.append(token.lower())
+    tokens = [t for t in tokens if t not in ("(", ")", "AND")]
+    index = 0
+    while index < len(tokens):
+        if tokens[index] == "OR":
+            index += 1
+            continue
+        chain = [tokens[index]]
+        while index + 2 < len(tokens) and tokens[index + 1] == "OR":
+            chain.append(tokens[index + 2])
+            index += 2
+        index += 1
+        if len(chain) == 1:
+            _add(q, chain[0])
+            continue
+        alternatives = []
+        for token in chain:
+            one = _Query()
+            _add(one, token)
+            alternatives.append(one)
+        q.any_of.append(alternatives)
     return q
 
 
@@ -225,6 +250,7 @@ class FakeGoogle:
             and (q.unread is None or m.unread == q.unread)
             and (q.newer_than is None or age <= q.newer_than)
             and (q.older_than is None or age > q.older_than)
+            and all(any(self._matches(m, one) for one in group) for group in q.any_of)
         )
 
     async def search_messages(self, query: str, max_results: int = 10) -> list[MessageSummary]:

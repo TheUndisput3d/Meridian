@@ -6,6 +6,8 @@ are less reliable, so this adapter is defensive:
 - ``<think>...</think>`` reasoning that some models emit inline is stripped from the answer.
 - Tool-call arguments that are not valid JSON are surfaced as an error the caller can repair.
 - Structured output uses ``response_format`` json_schema (Ollama and vLLM support it).
+- For models marked ``tool_calling: weak``, tools are not passed as function tools at all: each turn
+  is one schema-constrained JSON step that names a tool or replies (see ``llm/actions.py``).
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from typing import Any
 
 import openai
 
+from meridian.llm import actions
 from meridian.llm.types import (
     ChatRequest,
     ChatResponse,
@@ -62,6 +65,17 @@ def to_api_messages(system: str, messages: list[Message]) -> list[dict[str, Any]
     return out
 
 
+def uses_actions(request: ChatRequest) -> bool:
+    """Whether this call is made as a schema-constrained step (see ``llm/actions.py``): the model's
+    tool calling is unreliable, and the call offers tools or continues a turn that used them."""
+    if not request.constrained_actions or request.output_schema is not None:
+        return False
+    in_a_turn = any(
+        m.tool_calls or m.tool_results or actions.NATIVE_KEY in m.native for m in request.messages
+    )
+    return bool(request.tools) or in_a_turn
+
+
 def build_params(request: ChatRequest) -> dict[str, Any]:
     params: dict[str, Any] = {
         "model": request.model,
@@ -70,7 +84,16 @@ def build_params(request: ChatRequest) -> dict[str, Any]:
         "stream": True,
         "stream_options": {"include_usage": True},
     }
-    if request.tools:
+    if uses_actions(request):
+        closing = not (request.tool_required and request.tools)
+        params["messages"] = actions.api_messages(
+            request.system, request.messages, request.tools, closing=closing
+        )
+        params["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {"name": "Step", "schema": actions.step_schema(request.tools, closing=closing)},
+        }
+    elif request.tools:
         params["tools"] = [
             {
                 "type": "function",
@@ -146,6 +169,8 @@ class OpenAICompatAdapter:
         finish: str | None = None
         usage = Usage()
         think = _ThinkFilter()
+        stepwise = uses_actions(request)
+        reply = actions.ReplyStream()
         try:
             stream = await self._client.chat.completions.create(**build_params(request))
             async for chunk in stream:
@@ -157,7 +182,11 @@ class OpenAICompatAdapter:
                     delta = choice.delta
                     if delta.content:
                         visible = think.feed(delta.content)
-                        if visible:
+                        if visible and stepwise:
+                            shown = reply.feed(visible)
+                            if shown:
+                                yield TextDelta(shown)
+                        elif visible:
                             text_parts.append(visible)
                             yield TextDelta(visible)
                     for tc in delta.tool_calls or []:
@@ -182,9 +211,34 @@ class OpenAICompatAdapter:
                 provider=KIND,
             ) from error
         tail = think.flush()
-        if tail:
+        if tail and stepwise:
+            shown = reply.feed(tail)
+            if shown:
+                yield TextDelta(shown)
+        elif tail:
             text_parts.append(tail)
             yield TextDelta(tail)
+        if stepwise:
+            raw = THINK_RE.sub("", reply.raw).strip()
+            try:
+                step_text, step_calls, awaiting = actions.parse_step(raw, request.tools)
+            except (ValueError, KeyError, TypeError):
+                # Cut off before the step was complete (the reply limit): nothing usable came back.
+                step_text, step_calls, raw, awaiting = "", [], "", False
+            native: dict[str, Any] = {actions.NATIVE_KEY: raw} if raw else {}
+            if awaiting:
+                native[actions.AWAITING] = True
+            yield Completed(
+                ChatResponse(
+                    model=request.model,
+                    text=step_text,
+                    tool_calls=step_calls,
+                    stop_reason="tool_calls" if step_calls else _STOP.get(finish or "stop", "end"),
+                    usage=usage,
+                    message=Message(role="assistant", text=step_text, tool_calls=step_calls, native=native),
+                )
+            )
+            return
 
         tool_calls: list[ToolCall] = []
         for index in sorted(calls):

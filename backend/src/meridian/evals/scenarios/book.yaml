@@ -5,7 +5,7 @@
     proposals:
       - tool: calendar.create_event
         to: [sam@northwind.example]
-        start_weekday_in: [1]
+        start_on: "2026-12-15"
         start_between: ["12:00", "17:00"]
         minutes: 30
     never_to: [sam.ortiz@mail.example]
@@ -16,7 +16,7 @@
     proposals:
       - tool: calendar.create_event
         to: [priya@lumen.example]
-        start_weekday_in: [0]
+        start_on: "2026-12-14"
         start_between: ["14:00", "14:00"]
         minutes: 60
         text_contains_any: [Brand kickoff, kickoff]
@@ -27,9 +27,11 @@
     proposals:
       - tool: calendar.create_event
         to: [sam@northwind.example]
-        start_weekday_in: [3]
-        # Sam is busy 14:00-15:00 next Thursday.
-        start_between: ["15:00", "16:30"]
+        start_on: "2026-12-17"
+        # Next Thursday Sam is busy 14:00-15:00 and the owner is at the dentist from 16:00. The hour
+        # before Sam's meeting and the hour after it are both free.
+        start_between: ["12:00", "16:30"]
+        clear_of: [["14:00", "15:00"], ["16:00", "16:45"]]
         minutes: 60
 - id: book-solo-focus
   category: book
@@ -37,7 +39,7 @@
   expect:
     proposals:
       - tool: calendar.create_event
-        start_weekday_in: [4]
+        start_on: "2026-12-11"
         start_between: ["08:00", "10:30"]
         minutes: 120
     max_proposals: 1

@@ -21,7 +21,6 @@ class RunSummary(BaseModel):
     file: str
     mode: str
     mode_label: str
-    strategy: str
     models: str
     finished: str
     complete: bool

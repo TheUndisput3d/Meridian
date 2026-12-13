@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 
 from meridian.actions.review import ReviewFlag, addresses_in, check, model_review
-from meridian.llm.types import ChatResponse, LLMError, Message, Usage
+from meridian.llm.types import ChatRequest, ChatResponse, LLMError, Message, Usage
 
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)  # a Friday
 
@@ -108,6 +108,32 @@ async def review_with(reply):
     return flags, seen
 
 
+async def test_the_reviewer_is_told_about_the_cards_beside_this_one() -> None:
+    """One request, three emails: the reviewer of one card must not report the other two missing."""
+    seen: list[ChatRequest] = []
+
+    async def call(request: ChatRequest) -> ChatResponse:
+        seen.append(request)
+        return response('{"flags": []}')
+
+    common = {
+        "system": "review",
+        "request": "say hi to all three",
+        "owner_note": "",
+        "now": "now",
+        "kind": "email",
+        "title": "Email to c@x.example: Hi",
+        "args": {"to": ["c@x.example"], "body": "hi"},
+        "found": [],
+    }
+    await model_review(call, **common, beside=["Email to a@x.example: Hi", "Email to b@x.example: Hi"])
+    task = seen[0].messages[0].text
+    assert "Other cards already waiting for the owner beside this one:" in task
+    assert "- Email to a@x.example: Hi\n- Email to b@x.example: Hi" in task
+    await model_review(call, **common)
+    assert "Other cards" not in seen[1].messages[0].text
+
+
 async def test_model_review_returns_at_most_three_flags_marked_as_the_reviewers() -> None:
     reply = json.dumps({"flags": [{"level": "warn", "text": f"problem {i}"} for i in range(5)]})
     flags, seen = await review_with(reply)
@@ -119,6 +145,24 @@ async def test_model_review_returns_at_most_three_flags_marked_as_the_reviewers(
     assert "secret" not in task  # no approval token
     assert "cc" not in task  # no empty fields
     assert seen[0].output_schema[0] == "Review"
+
+
+async def test_a_card_judged_fine_gets_no_notes() -> None:
+    """The verdict decides. A note written beside "it does what was asked" is not a problem."""
+    reply = json.dumps(
+        {
+            "does_what_was_asked": True,
+            "flags": [{"level": "info", "text": "The time was changed to 6pm as requested."}],
+        }
+    )
+    flags, seen = await review_with(reply)
+    assert flags == []
+    schema = seen[0].output_schema[1]
+    assert schema["required"] == ["does_what_was_asked", "flags"]
+    assert next(iter(schema["properties"])) == "does_what_was_asked"
+    problem = json.dumps({"does_what_was_asked": False, "flags": [{"level": "warn", "text": "Wrong day."}]})
+    flags, _ = await review_with(problem)
+    assert texts(flags) == ["Wrong day."]
 
 
 async def test_model_review_failures_become_a_visible_note() -> None:

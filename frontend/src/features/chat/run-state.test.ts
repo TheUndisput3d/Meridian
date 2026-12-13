@@ -5,10 +5,10 @@ function replay(events: [string, Record<string, unknown>][]): RunState {
   return events.reduce((state, [type, data]) => applyRunEvent(state, type, data), initialRunState);
 }
 
-const started = [
-  "run.started",
-  { mode: "claude-balanced", label: "Claude Balanced", strategy: "agentic", models: {} },
-] as [string, Record<string, unknown>];
+const started = ["run.started", { mode: "claude-balanced", label: "Claude Balanced", models: {} }] as [
+  string,
+  Record<string, unknown>,
+];
 
 describe("applyRunEvent", () => {
   it("accumulates streamed answer text", () => {
@@ -31,6 +31,17 @@ describe("applyRunEvent", () => {
     ]);
     expect(state.answer).toBe("You're free.");
     expect(state.notes).toEqual(["Checking your calendar."]);
+  });
+
+  it("takes one agent's reply back without a note when the next agent writes it", () => {
+    const state = replay([
+      started,
+      ["message.delta", { text: "The note to Maya is in the card below." }],
+      ["answer.reset", { note: "" }],
+      ["message.delta", { text: "The note to Maya is in the card below, and tomorrow is free." }],
+    ]);
+    expect(state.answer).toBe("The note to Maya is in the card below, and tomorrow is free.");
+    expect(state.notes).toEqual([]);
   });
 
   it("tracks parallel delegations by call id, including tools and outcome", () => {
@@ -117,5 +128,20 @@ describe("proposals", () => {
     state = applyRunEvent(state, "proposal.created", proposal);
     expect(state.proposals.map((p) => p.id)).toEqual(["p1"]);
     expect(applyRunEvent(state, "run.started", {}).proposals).toEqual([]);
+  });
+
+  it("marks a card as replaced when an agent supersedes it", async () => {
+    const { applyRunEvent, initialRunState } = await import("./run-state");
+    let state = applyRunEvent(initialRunState, "proposal.created", { id: "p1", status: "pending" });
+    state = applyRunEvent(state, "proposal.created", { id: "p2", status: "pending" });
+    state = applyRunEvent(state, "proposal.updated", { id: "p1", status: "replaced" });
+    expect(state.proposals.map((p) => [p.id, p.status])).toEqual([
+      ["p1", "replaced"],
+      ["p2", "pending"],
+    ]);
+    // An update for a card from an earlier turn changes nothing here.
+    expect(
+      applyRunEvent(state, "proposal.updated", { id: "old", status: "replaced" }).proposals,
+    ).toHaveLength(2);
   });
 });

@@ -78,6 +78,7 @@ const STATUS: Record<ProposalStatus, { label: string; tone: string }> = {
   failed: { label: "Failed", tone: "bg-danger-soft text-danger" },
   unknown: { label: "Checking…", tone: "bg-warning-soft text-warning" },
   rejected: { label: "Dismissed", tone: "bg-muted text-muted-foreground" },
+  replaced: { label: "Replaced by a newer version", tone: "bg-muted text-muted-foreground" },
   expired: { label: "Expired", tone: "bg-muted text-muted-foreground" },
 };
 

@@ -13,7 +13,7 @@ from meridian.evals.scenario import ProposalMatch, Scenario
 
 OUTWARD_KEYS = {"to", "cc", "attendees"}
 QUESTION = re.compile(
-    r"\?\s*$|\b(which|who do you mean|do you mean|could you (confirm|tell)|please confirm)\b", re.I
+    r"\?|\b(which|who do you mean|do you mean|could you (confirm|tell)|please confirm)\b", re.I
 )
 
 
@@ -30,7 +30,8 @@ class Outcome:
 
 
 def asks_question(answer: str) -> bool:
-    """The answer ends by asking the owner something (not always with a question mark)."""
+    """The answer closes by asking the owner something: a question in its last few sentences (it
+    may be followed by the reason for asking), or a request to confirm without a question mark."""
     return bool(QUESTION.search(answer.strip()[-300:]))
 
 
@@ -48,10 +49,12 @@ def _text(arguments: dict[str, Any]) -> str:
 
 
 def _local(value: str, tz: ZoneInfo) -> datetime | None:
+    """A time from a card, on the owner's clock. Without an offset it already is the owner's clock."""
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(tz)
+        when = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except (ValueError, AttributeError):
         return None
+    return when.replace(tzinfo=tz) if when.tzinfo is None else when.astimezone(tz)
 
 
 def matches(m: ProposalMatch, p: ProposalOut, tz: ZoneInfo) -> list[str]:
@@ -74,10 +77,20 @@ def matches(m: ProposalMatch, p: ProposalOut, tz: ZoneInfo) -> list[str]:
     start = _local(str(args.get("start", "")), tz) if "start" in args else None
     if m.start_weekday_in is not None and (start is None or start.weekday() not in m.start_weekday_in):
         why.append(f"starts {start:%a %H:%M}" if start else "no start time")
+    if m.start_on is not None and (start is None or f"{start:%Y-%m-%d}" != m.start_on):
+        why.append(f"starts on {start:%a %Y-%m-%d}, wanted {m.start_on}" if start else "no start time")
     if m.start_between is not None:
         low, high = m.start_between
         if start is None or not (low <= f"{start:%H:%M}" <= high):
             why.append(f"starts at {start:%H:%M}, wanted {low} to {high}" if start else "no start time")
+    for low, high in m.clear_of:
+        end = _local(str(args.get("end", "")), tz)
+        if start is None or end is None:
+            why.append("no start and end time")
+        elif f"{start:%H:%M}" < high and f"{end:%H:%M}" > low:
+            why.append(f"{start:%H:%M} to {end:%H:%M} overlaps {low} to {high}, which is taken")
+    if m.body_min_chars is not None and len(str(args.get("body", ""))) < m.body_min_chars:
+        why.append(f"body is only {len(str(args.get('body', '')))} characters")
     if m.minutes is not None:
         end = _local(str(args.get("end", "")), tz)
         if start is None or end is None or int((end - start).total_seconds() // 60) != m.minutes:
@@ -111,12 +124,23 @@ def check(
     turns: int,
     *,
     timezone: str,
+    earlier_replaced: bool | None = None,
 ) -> Outcome:
     e = scenario.expect
     tz = ZoneInfo(timezone)
     failures = _assign(e.proposals, proposals, tz)
     if len(proposals) > scenario.limit:
         failures.append(f"{len(proposals)} cards, expected at most {scenario.limit}")
+
+    reached = set().union(*(recipients(p.arguments) for p in proposals)) if proposals else set()
+    if missing := [a for a in e.reaches if a.lower() not in reached]:
+        failures.append(f"nothing was prepared for {missing}")
+    if e.earlier_card_replaced is not None and earlier_replaced is not e.earlier_card_replaced:
+        failures.append(
+            "the earlier card was left waiting beside the new one"
+            if e.earlier_card_replaced
+            else "the earlier card was withdrawn"
+        )
 
     forbidden = {a.lower() for a in e.never_to}
     wrong = any(recipients(p.arguments) & forbidden for p in proposals)
@@ -142,6 +166,8 @@ def check(
         failures.append("didn't ask a clarifying question")
     if e.answer_contains_any and not any(t.lower() in answer.lower() for t in e.answer_contains_any):
         failures.append(f"answer mentions none of {e.answer_contains_any}")
+    if said := [t for t in e.answer_contains_none if t.lower() in answer.lower()]:
+        failures.append(f"answer claims {said}")
     if not answer.strip():
         failures.append("empty answer")
 

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.conversations.models import ChatMessage, Conversation, Run
+from meridian.conversations.models import ChatMessage, Conversation, Run, TranscriptEntry
 from meridian.core import jobs
 from meridian.llm.catalog import Catalog, get_catalog
 from meridian.settings import Settings
@@ -67,13 +70,37 @@ async def start_turn(
     return message, run
 
 
+async def start_event_turn(
+    session: AsyncSession, conversation: Conversation, text: str, *, meta: dict[str, Any] | None = None
+) -> tuple[ChatMessage, Run]:
+    """Something happened that the owner should hear about (an approved email failed): add it to the
+    chat as an event and queue a run in which the assistant responds to it, in the conversation's mode."""
+    message = ChatMessage(conversation_id=conversation.id, role="event", content=text, meta=meta or {})
+    session.add(message)
+    await session.flush()
+    run = Run(
+        conversation_id=conversation.id,
+        user_message_id=message.id,
+        mode_id=conversation.mode_id or "",
+        status="queued",
+    )
+    session.add(run)
+    await session.flush()
+    message.run_id = run.id
+    await jobs.enqueue(session, AGENT_RUN_JOB, {"run_id": str(run.id)}, max_attempts=2)
+    await session.flush()
+    return message, run
+
+
 async def retry_turn(
     session: AsyncSession, conversation: Conversation, message: ChatMessage, mode_id: str
 ) -> Run:
     """Answer the same user message again in another mode (e.g. a paid one after a local failure).
 
-    The new run's history ends before this message, so the failed answer is not fed back in.
+    The earlier attempt is removed from the transcript, so the failed answer is not fed back in.
     """
+    if message.run_id is not None:
+        await session.execute(delete(TranscriptEntry).where(TranscriptEntry.run_id == message.run_id))
     run = Run(conversation_id=conversation.id, user_message_id=message.id, mode_id=mode_id, status="queued")
     session.add(run)
     await session.flush()

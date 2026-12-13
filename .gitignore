@@ -30,6 +30,8 @@ data/
 *.log
 evals/out/
 backend/src/meridian/evals/out/
+# Runs made while developing; the runs that are reported live in evals/results/
+evals/results/dev/
 
 # Editors / OS
 .idea/

@@ -14,7 +14,7 @@ from meridian.core.db import Base
 from meridian.core.models import CreatedAt, UUIDPrimaryKey, utcnow
 
 # pending → approved → executing → succeeded | failed | unknown
-# pending → rejected | expired
+# pending → rejected | expired | replaced (the agent prepared a newer version)
 PROPOSAL_STATUSES = (
     "pending",
     "approved",
@@ -24,6 +24,7 @@ PROPOSAL_STATUSES = (
     "unknown",
     "rejected",
     "expired",
+    "replaced",
 )
 OPEN_STATUSES = ("pending", "approved", "executing", "unknown")
 

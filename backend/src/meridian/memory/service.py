@@ -185,13 +185,21 @@ async def recall(session: AsyncSession, query: str, limit: int = 8) -> Recalled:
     return Recalled([_alias_out(a) for a in aliases], [_fact_out(f) for f in facts])
 
 
-async def owner_note(session: AsyncSession, *, max_facts: int = 15, max_aliases: int = 15) -> str:
-    """A short "about the owner" block for the agents' prompts; empty when nothing is known."""
+async def owner_note(
+    session: AsyncSession, *, account_name: str = "", max_facts: int = 15, max_aliases: int = 15
+) -> str:
+    """A short "about the owner" block for the agents' prompts; empty when nothing is known.
+
+    ``account_name``: the name the owner signed up with, used until they save one in their profile.
+    Without it an owner who never opened the profile page had no name for the agents, and an email
+    written for them was signed "[Owner's First Name]".
+    """
     profile = await session.get(Profile, 1)
     lines: list[str] = []
+    name = (profile.name if profile is not None else "") or account_name.strip()
+    if name:
+        lines.append(f"Name: {name}")
     if profile is not None:
-        if profile.name:
-            lines.append(f"Name: {profile.name}")
         lines.append(
             f"Working hours: {profile.working_start}-{profile.working_end}; "
             f"default meeting length: {profile.meeting_minutes} minutes"

@@ -25,6 +25,24 @@ def test_parse_query_supports_common_operators() -> None:
     assert q.terms == ["invoice"]
 
 
+def test_parse_query_reads_or_as_alternatives() -> None:
+    q = parse_query("from:dana subject:'renewal' OR 'extension' OR contract in:inbox")
+    assert (q.sender, q.labels, q.terms, q.subject) == (["dana"], ["inbox"], [], [])
+    [group] = q.any_of
+    assert [(one.subject, one.terms) for one in group] == [
+        (["renewal"], []),
+        ([], ["extension"]),
+        ([], ["contract"]),
+    ]
+
+
+async def test_search_matches_any_side_of_an_or_like_gmail(google: FakeGoogle) -> None:
+    """A model's query: every extra word used to be required, so one that isn't in the mail hid it."""
+    found = await google.search_messages("from:dana renewal OR extension OR zzz")
+    assert "m01" in [m.id for m in found]
+    assert await google.search_messages("from:dana zzz OR yyy") == []
+
+
 async def test_profile(google: FakeGoogle) -> None:
     profile = await google.profile()
     assert (profile.email, profile.timezone) == ("alex@example.com", "Europe/London")

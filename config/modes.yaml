@@ -1,8 +1,8 @@
 # Model modes: which model plays each agent role, and how hard it thinks.
-# The strategy is derived from the models' capabilities: any model with weak tool calling
-# switches the mode to the scaffolded strategy.
+# Every mode runs the same agent runtime; only the models differ.
 #
-# Roles: orchestrator (plans, delegates, writes the reply), specialist (domain agents),
+# Roles: orchestrator (the front desk: holds the conversation and hands work to the right agent),
+#        specialist (the agents with tools: mail, calendar, tasks, ...),
 #        reviewer (checks proposals before they reach you).
 # effort applies to providers that support it (Claude output_config.effort, OpenAI reasoning.effort).
 

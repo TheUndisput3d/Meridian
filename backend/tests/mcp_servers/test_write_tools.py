@@ -83,7 +83,11 @@ async def test_send_with_a_forged_or_expired_token_is_refused(gmail, monkeypatch
     forged = mint(
         "x" * 48, proposal_id=uuid.uuid4(), attempt=1, server="gmail", tool="send_email", arguments=SEND
     )
-    assert (await call(gmail, "send_email", SEND | {"approval_token": forged})).is_error
+    refused = await call(gmail, "send_email", SEND | {"approval_token": forged})
+    assert refused.is_error
+    # An approval that does not verify is not the same as none: the owner did approve.
+    assert "could not be verified, so nothing was carried out" in text(refused)
+    assert "Propose it" not in text(refused)
     old = token("gmail", "send_email", SEND)
     monkeypatch.setattr(time, "time", lambda: 10**12)
     assert (await call(gmail, "send_email", SEND | {"approval_token": old})).is_error
@@ -209,7 +213,7 @@ async def test_task_writes_need_no_token(source, google) -> None:
     task = created.structured_content["task"]
     assert task["list_id"] == "tl-main"
     done = await call(tasks, "complete_task", {"task_id": task["id"], "list_id": "tl-main"})
-    assert done.structured_content["task"]["completed"] is True
+    assert done.structured_content["task"]["status"] == "done"
     assert (await call(tasks, "create_task", {"title": " "})).is_error
 
 

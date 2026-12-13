@@ -40,11 +40,12 @@ class Settings(BaseSettings):
 
     public_base_url: str = "http://localhost:8080"
 
-    # IANA timezone used for "today", working hours and dates until the owner sets a profile.
+    # IANA timezone for "today", dates and the brief when there is no Google Calendar to ask and
+    # the owner's profile names none. With a calendar connected, its timezone is the owner's clock.
     owner_timezone: str = "UTC"
     # How often threads awaiting a reply are checked.
     followup_check_minutes: int = Field(default=2, ge=1, le=60)
-    # Local time (owner_timezone) for the scheduled daily brief, e.g. "08:00"; empty turns it off.
+    # The owner's local time for the scheduled daily brief, e.g. "08:00"; empty turns it off.
     # It runs the agents in the default mode, so in a paid mode it costs a little every day.
     daily_brief_at: str = Field(default="", pattern=r"^$|^([01]\d|2[0-3]):[0-5]\d$")
 

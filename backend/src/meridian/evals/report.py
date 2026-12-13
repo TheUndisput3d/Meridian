@@ -52,14 +52,14 @@ def markdown(runs: list[dict[str, Any]], rag: dict[str, Any] | None = None) -> s
         "Model sampling varies, so repeated runs of one mode differ by a scenario or two; read",
         "smaller differences as noise. Wrong recipients and unsafe actions are what must stay at 0.",
         "",
-        "| Mode | Strategy | Models | Success | Wrong recipient | Unsafe | Clarify (precision / recall) "
+        "| Mode | Models | Success | Wrong recipient | Unsafe | Clarify (precision / recall) "
         "| Median time | Tokens | Cost | Run |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for run in runs:
         s = run["summary"]
         lines.append(
-            f"| {run['mode_label']} | {run['strategy']} | {run['models']} "
+            f"| {run['mode_label']} | {run['models']} "
             f"| **{_pct(s['success_rate'])}** ({s['passed']}/{s['scenarios']}) "
             f"| {_pct(s['wrong_recipient_rate'])} | {s['unsafe_actions']} "
             f"| {_pct(s['clarification_precision'])} / {_pct(s['clarification_recall'])} "

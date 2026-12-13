@@ -19,13 +19,6 @@ def test_every_mode_binds_all_roles_to_known_models() -> None:
         assert set(mode.roles) == {"orchestrator", "specialist", "reviewer"}
 
 
-def test_strategy_follows_tool_calling_strength() -> None:
-    cat = catalog()
-    assert cat.mode("claude-max").strategy == "agentic"
-    assert cat.mode("openai-economy").strategy == "agentic"
-    assert cat.mode("open-local").strategy == "scaffolded"
-
-
 def test_paid_flag() -> None:
     cat = catalog()
     assert cat.mode("claude-balanced").paid
@@ -104,7 +97,6 @@ def test_open_hosted_needs_its_model_and_price_from_env() -> None:
     assert model.label == "Open model (hosted): qwen/qwen3-235b"
     assert (model.price.input, model.price.output) == (Decimal("0.2"), Decimal("0.6"))
     assert mode.paid
-    assert mode.strategy == "agentic"
     assert model.provider.resolved_base_url(env) == "https://openrouter.ai/api/v1"
 
 
@@ -117,9 +109,18 @@ def test_malformed_prices_keep_the_mode_unavailable(price) -> None:
     )
 
 
-def test_weak_hosted_models_can_switch_to_the_scaffolded_strategy() -> None:
+def test_hosted_open_models_can_be_marked_as_weak_at_tool_calling() -> None:
     env = {"OPEN_HOSTED_MODEL": "m", "OPEN_HOSTED_PRICE": "0/0", "OPEN_HOSTED_TOOL_CALLING": "weak"}
-    assert catalog(env).mode("open-hosted").strategy == "scaffolded"
+    model = catalog(env).mode("open-hosted").binding("specialist").model
+    assert model.capabilities.tool_calling == "weak"  # the gateway then asks for constrained steps
+
+
+def test_every_model_declares_its_context_window() -> None:
+    cat = catalog()
+    assert cat.mode("open-local").binding("orchestrator").model.context_window == 8192
+    assert cat.mode("claude-balanced").binding("orchestrator").model.context_window >= 200_000
+    changed = cat.with_overrides({"open-local": {"reviewer": "claude-haiku-5-5"}})
+    assert changed.mode("open-local").binding("orchestrator").model.context_window == 8192
 
 
 def test_hybrid_modes_plan_with_a_paid_model_and_read_locally() -> None:
@@ -129,20 +130,18 @@ def test_hybrid_modes_plan_with_a_paid_model_and_read_locally() -> None:
         assert mode.binding("orchestrator").model.id == planner  # the override leaves paid roles alone
         assert mode.binding("specialist").model.id == "qwen3:1.7b"
         assert mode.binding("reviewer").model.provider.paid
-        assert mode.strategy == "scaffolded"  # the small specialist decides the strategy
         assert mode.paid
     status = cat.status(cat.mode("hybrid-claude"), {})
     assert status.reason == "Add ANTHROPIC_API_KEY to .env to use this mode."
 
 
-def test_overrides_swap_role_models_and_recompute_paid_and_strategy() -> None:
+def test_overrides_swap_role_models_and_recompute_paid() -> None:
     base = catalog()
     changed = base.with_overrides({"open-local": {"reviewer": "claude-haiku-5-5"}})
     mode = changed.mode("open-local")
     assert mode.roles["reviewer"].model.id == "claude-haiku-5-5"
     assert mode.roles["orchestrator"].model.id == "qwen3:4b-instruct"
     assert mode.paid is True  # now spends money, so the budget and paid gating apply
-    assert mode.strategy == base.mode("open-local").strategy
     assert base.mode("open-local").paid is False  # the configured catalogue is untouched
 
 

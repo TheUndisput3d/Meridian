@@ -65,7 +65,7 @@ function Comparison({
                     {run.mode_label}
                   </button>
                   <span className="block text-xs text-muted-foreground">
-                    {run.models} · {run.strategy} · {run.finished.slice(0, 10)}
+                    {run.models} · {run.finished.slice(0, 10)}
                     {run.complete ? "" : " · incomplete"}
                   </span>
                 </td>

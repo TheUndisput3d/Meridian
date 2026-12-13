@@ -1,4 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { actionKeys } from "@/features/actions/api";
+import type { Proposal } from "@/features/actions/types";
 import { applyRunEvent, initialRunState, RUN_EVENT_TYPES, type RunState, TERMINAL_EVENTS } from "./run-state";
 
 /**
@@ -6,6 +9,7 @@ import { applyRunEvent, initialRunState, RUN_EVENT_TYPES, type RunState, TERMINA
  * reconnecting or opening the page mid-run always shows the full picture.
  */
 export function useRunStream(runId: string | undefined, onTerminal?: (state: RunState) => void) {
+  const qc = useQueryClient();
   const [state, setState] = useState<RunState>(initialRunState);
   const onTerminalRef = useRef(onTerminal);
   useEffect(() => {
@@ -25,6 +29,12 @@ export function useRunStream(runId: string | undefined, onTerminal?: (state: Run
           data = JSON.parse((event as MessageEvent<string>).data) ?? {};
         } catch {
           // Ignore malformed payloads rather than breaking the stream.
+        }
+        if (type === "proposal.updated" && typeof data.id === "string") {
+          // The card may belong to an earlier turn, which is drawn from its own cached copy.
+          qc.setQueryData<Proposal>(actionKeys.proposal(data.id), (old) =>
+            old ? { ...old, ...(data as Partial<Proposal>) } : old,
+          );
         }
         current = applyRunEvent(current, type, data);
         setState(current);
@@ -47,7 +57,7 @@ export function useRunStream(runId: string | undefined, onTerminal?: (state: Run
       }
     };
     return () => source.close();
-  }, [runId]);
+  }, [runId, qc]);
 
   return runId ? state : undefined;
 }

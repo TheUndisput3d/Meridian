@@ -36,7 +36,7 @@ def spans() -> dict[str, list]:
 
 async def test_a_turn_is_traced_without_content() -> None:
     s = scenario(category="tasks", request="Remind me to renew the car insurance.", expect={})
-    await run(s, scripted("tasks", "tasks__create_task", {"title": "Renew the car insurance"}))
+    await run(s, scripted("tasks", ("tasks__create_task", {"title": "Renew the car insurance"})))
     by_name = spans()
 
     turn = by_name["turn"][0]
@@ -46,7 +46,8 @@ async def test_a_turn_is_traced_without_content() -> None:
     assert agent.parent.span_id == turn.context.span_id
     tool = by_name["tool tasks.create_task"][0]
     assert tool.attributes["openinference.span.kind"] == "TOOL"
-    assert tool.parent.span_id == agent.context.span_id
+    # A turn is flat: each model call of an agent and each tool call is a step directly under it.
+    assert tool.parent.span_id == turn.context.span_id
     llm = [x for name, group in by_name.items() if name.startswith("llm ") for x in group]
     assert {x.attributes["meridian.role"] for x in llm} >= {"orchestrator", "specialist"}
     assert all(x.attributes["llm.token_count.total"] == 120 for x in llm)
@@ -59,7 +60,7 @@ async def test_a_turn_is_traced_without_content() -> None:
 async def test_content_previews_are_opt_in() -> None:
     tracing._content = True
     s = scenario(category="tasks", request="Remind me to renew the car insurance.", expect={})
-    await run(s, scripted("tasks", "tasks__create_task", {"title": "Renew the car insurance"}))
+    await run(s, scripted("tasks", ("tasks__create_task", {"title": "Renew the car insurance"})))
     tool = spans()["tool tasks.create_task"][0]
     assert "car insurance" in tool.attributes["input.value"]
 

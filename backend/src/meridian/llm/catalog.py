@@ -15,9 +15,9 @@ import yaml
 from meridian.llm.types import Effort, Role, Usage
 
 ProviderKind = Literal["anthropic", "openai_responses", "openai_compat", "fake"]
-Strategy = Literal["agentic", "scaffolded"]
 ROLES: tuple[Role, ...] = ("orchestrator", "specialist", "reviewer")
 MILLION = Decimal(1_000_000)
+DEFAULT_CONTEXT_WINDOW = 8192
 
 
 @dataclass(frozen=True)
@@ -91,6 +91,9 @@ class ModelSpec:
     fallback: str | None = None
     # .env variables this model still needs before it can be used (model_env / price_env).
     missing_env: tuple[str, ...] = ()
+    # Tokens the model can hold (prompt plus reply). Every request is fitted to it; for local models
+    # the server must be started with the same window (OLLAMA_CONTEXT_LENGTH in compose.yaml).
+    context_window: int = DEFAULT_CONTEXT_WINDOW
 
     @property
     def request_model(self) -> str:
@@ -110,7 +113,6 @@ class Mode:
     group: str
     description: str
     roles: dict[Role, RoleBinding]
-    strategy: Strategy
     paid: bool
 
     def binding(self, role: Role) -> RoleBinding:
@@ -191,14 +193,12 @@ class Catalog:
 
 
 def _mode(mode_id: str, label: str, group: str, description: str, roles: dict[Role, RoleBinding]) -> Mode:
-    weak = any(b.model.capabilities.tool_calling == "weak" for b in roles.values())
     return Mode(
         id=mode_id,
         label=label,
         group=group,
         description=description,
         roles=roles,
-        strategy="scaffolded" if weak else "agentic",
         paid=any(b.model.provider.paid for b in roles.values()),
     )
 
@@ -275,6 +275,7 @@ def load_catalog(config_dir: Path, env: Mapping[str, str] | None = None) -> Cata
             api_model=api_model,
             fallback=raw.get("fallback"),
             missing_env=tuple(missing),
+            context_window=int(raw.get("context_window", DEFAULT_CONTEXT_WINDOW)),
         )
     for spec in models.values():
         if spec.fallback and spec.fallback not in models:
@@ -292,7 +293,12 @@ def load_catalog(config_dir: Path, env: Mapping[str, str] | None = None) -> Cata
                 if override not in models:
                     base = models[model_id]
                     models[override] = ModelSpec(
-                        override, base.provider, override, base.price, base.capabilities
+                        override,
+                        base.provider,
+                        override,
+                        base.price,
+                        base.capabilities,
+                        context_window=base.context_window,
                     )
                 model_id = override
             if model_id not in models:

@@ -16,7 +16,7 @@ import {
   useStartConversation,
 } from "./api";
 import { Composer } from "./composer";
-import { AssistantMessage, LiveAssistantMessage, UserMessage } from "./messages";
+import { AssistantMessage, EventNote, LiveAssistantMessage, UserMessage } from "./messages";
 import { ModePicker } from "./mode-picker";
 import { retryOffer } from "./retry";
 import { useRunStream } from "./use-run-stream";
@@ -134,8 +134,9 @@ export function ConversationPage({ conversationId }: { conversationId: string })
   // A failed local answer can be retried once in a paid mode (only the latest answer).
   const last = messages.at(-1);
   const lastUser = messages.findLast((m) => m.role === "user");
+  // Only an answer to the owner's own message can be retried, not one that followed an event.
   const offer =
-    !busy && last?.role === "assistant" && lastUser
+    !busy && last?.role === "assistant" && lastUser && messages.at(-2) === lastUser
       ? retryOffer(last, selection.modes, selection.defaultId)
       : null;
   const retry =
@@ -194,6 +195,8 @@ export function ConversationPage({ conversationId }: { conversationId: string })
           {messages.map((message) =>
             message.role === "user" ? (
               <UserMessage key={message.id} content={message.content} />
+            ) : message.role === "event" ? (
+              <EventNote key={message.id} content={message.content} />
             ) : (
               <AssistantMessage
                 key={message.id}

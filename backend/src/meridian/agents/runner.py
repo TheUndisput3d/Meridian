@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -17,12 +18,17 @@ from meridian.actions.proposals import NewProposal
 from meridian.actions.review import ReviewFlag, addresses_in
 from meridian.agents.clock import date_guide
 from meridian.agents.context import RunContext
-from meridian.agents.graph import opening_messages, run_graph
 from meridian.agents.limits import LOCAL_LIMITS, Limits
+from meridian.agents.runtime import run_turn
 from meridian.agents.specs import prompt
-from meridian.agents.tools import NoTools, RunScope, ToolBox
+from meridian.agents.tools import NoTools, RunScope, SeenAddresses, ToolBox
+from meridian.agents.transcript import addresses, event_entry, quoted_addresses, turns, user_entry
+from meridian.agents.transcript import cards as conversation_cards
+from meridian.agents.transcript import turn_cards as cards_of_turn
+from meridian.auth.models import User
 from meridian.conversations.events import RunRecorder
 from meridian.conversations.models import RUN_TERMINAL, ChatMessage, Run, RunEvent
+from meridian.conversations.transcript import DbTranscript
 from meridian.core.db import Database
 from meridian.core.jobs import ClaimedJob
 from meridian.core.logging import get_logger
@@ -38,7 +44,23 @@ from meridian.memory import service as memory
 from meridian.settings import Settings
 
 log = get_logger(__name__)
-HISTORY_MESSAGES = 20
+# How much of the recent conversation the reviewer reads to judge a card against what was asked.
+REVIEW_CONTEXT_CHARS = 2500
+
+
+def recent_conversation(ctx: RunContext) -> str:
+    """The last few things the owner and Meridian said, newest last, for the reviewer."""
+    lines: list[str] = []
+    for turn in reversed(turns(ctx.transcript.entries())):
+        if turn.reply:
+            lines.append(f"Meridian: {turn.reply}")
+        if turn.user is not None:
+            lines.append(f"Owner: {turn.user.data.get('text', '')}")
+        if sum(len(line) for line in lines) > REVIEW_CONTEXT_CHARS:
+            break
+    text = "\n".join(reversed(lines))
+    return text[-REVIEW_CONTEXT_CHARS:]
+
 
 # Opens the tools for one run (an MCP host session) and closes them afterwards.
 ToolBoxFactory = Callable[[RunScope], AbstractAsyncContextManager[ToolBox]]
@@ -51,7 +73,10 @@ async def no_tools(_: RunScope) -> AsyncIterator[ToolBox]:
 
 async def review_proposal(ctx: RunContext, proposal: Proposal, new: NewProposal) -> list[ReviewFlag]:
     """Code checks, then the mode's reviewer model, for one proposal (flags for its card)."""
-    known = new.known_addresses | addresses_in(ctx.request) | addresses_in(ctx.owner_note)
+    # Addresses count as known when the owner typed them anywhere in this conversation, or a trusted
+    # tool (contacts, memory) returned them, in this turn or an earlier one.
+    said, seen_elsewhere = addresses(ctx.transcript.entries(), addresses_in)
+    known = new.known_addresses | said | addresses_in(ctx.owner_note)
     flags = review.check(
         proposal.kind,
         proposal.arguments,
@@ -59,7 +84,7 @@ async def review_proposal(ctx: RunContext, proposal: Proposal, new: NewProposal)
         timezone=ctx.timezone,
         working_hours=ctx.working_hours,
         known=known,
-        untrusted_seen=new.untrusted_addresses,
+        untrusted_seen=(new.untrusted_addresses | seen_elsewhere) - known,
         untrusted_sources=new.untrusted_sources,
     )
 
@@ -69,19 +94,45 @@ async def review_proposal(ctx: RunContext, proposal: Proposal, new: NewProposal)
     flags += await review.model_review(
         call,
         system=prompt("reviewer"),
-        request=ctx.request,
+        request=recent_conversation(ctx),
         owner_note=ctx.owner_note,
         now=date_guide(ctx.now, ctx.timezone),
         kind=proposal.kind,
         title=proposal.title,
         args=proposal.arguments,
         found=flags,
+        beside=[card.title for card in await ctx.tools.waiting()],
     )
     if flags:
         await ctx.recorder.emit(
             "agent.note", {"agent": "reviewer", "text": f"{len(flags)} note(s) on: {proposal.title}"}
         )
     return flags
+
+
+WORD = re.compile(r"\w+")
+
+
+def conversation_addresses(ctx: RunContext) -> SeenAddresses:
+    """The email addresses this conversation has seen, by where they came from.
+
+    Usable for a card: written by the owner, returned by the owner's own data, named as the sender,
+    recipient or guest of a message or event, named in a card update or the summary, remembered
+    about the owner, or shown to the owner in an earlier reply (they have read it and carried on).
+    Quoted: found only inside text someone else wrote. An address in neither set can only have
+    been invented.
+    """
+    entries = ctx.transcript.entries()
+    said, elsewhere = addresses(entries, addresses_in)
+    quoted = quoted_addresses(entries)
+    updates = {a for e in entries if e.kind == "event" for a in addresses_in(str(e.data.get("text", "")))}
+    shown = {a for turn in turns(entries)[:-1] for a in addresses_in(turn.reply or "")}
+    owner_said = {a for e in entries if e.kind == "user" for a in addresses_in(str(e.data.get("text", "")))}
+    given = owner_said | updates | shown | addresses_in(ctx.transcript.summary) | addresses_in(ctx.owner_note)
+    usable = said | (elsewhere - quoted) | given
+    owners = " ".join(str(e.data.get("text", "")) for e in entries if e.kind == "user")
+    words = frozenset(WORD.findall(owners.lower()))
+    return SeenAddresses(usable=usable, quoted=quoted - usable, given=given, said=words)
 
 
 class RunCancelledError(Exception):
@@ -122,20 +173,31 @@ class AgentRunner:
             mode_id, conversation_id, user_message_id = run.mode_id, run.conversation_id, run.user_message_id
 
         recorder = RunRecorder(self.db, run_id)
-        proposals: list[str] = []
         # Filled in once the run context exists (the tool box, and so the sink, is built first).
         contexts: list[RunContext] = []
 
         async def review(proposal: Proposal, new: NewProposal) -> list[ReviewFlag]:
             return await review_proposal(contexts[0], proposal, new) if contexts else []
 
-        async def emit(type_: str, data: dict[str, Any] | None = None) -> None:
-            if type_ == "proposal.created" and data:
-                proposals.append(str(data.get("title", "")))
-            await recorder.emit(type_, data)
+        def seen_addresses() -> SeenAddresses:
+            return conversation_addresses(contexts[0]) if contexts else SeenAddresses()
+
+        def cards() -> dict[str, str]:
+            return conversation_cards(contexts[0].transcript.entries()) if contexts else {}
+
+        def turn_cards() -> set[str]:
+            return cards_of_turn(contexts[0].transcript.entries()) if contexts else set()
 
         try:
-            scope = RunScope(run_id=run_id, conversation_id=conversation_id, emit=emit, review=review)
+            scope = RunScope(
+                run_id=run_id,
+                conversation_id=conversation_id,
+                emit=recorder.emit,
+                review=review,
+                seen_addresses=seen_addresses,
+                cards=cards,
+                turn_cards=turn_cards,
+            )
             async with self.toolbox(scope) as tools:
                 await self._execute(
                     job,
@@ -145,7 +207,6 @@ class AgentRunner:
                     user_message_id,
                     recorder,
                     tools,
-                    proposals,
                     contexts,
                 )
         except Exception as error:
@@ -167,13 +228,12 @@ class AgentRunner:
         user_message_id: uuid.UUID,
         recorder: RunRecorder,
         tools: ToolBox,
-        proposals: list[str],
         contexts: list[RunContext] | None = None,
     ) -> None:
         async with self.db.session() as session:
             catalog = self.catalog.with_overrides(await overrides.load(session))
         mode = catalog.mode(mode_id)
-        history, user_text = await self._history(conversation_id, user_message_id)
+        transcript, request = await self._open_transcript(conversation_id, run_id, user_message_id)
         caps = Caps(
             self.settings.budget_per_run_usd, self.settings.budget_daily_usd, self.settings.budget_monthly_usd
         )
@@ -194,17 +254,24 @@ class AgentRunner:
 
         async with self.db.session() as session:
             profile = await memory.get_profile(session)
-            owner_note = await memory.owner_note(session)
+            # Meridian has one owner: the account created at setup.
+            account_name = await session.scalar(select(User.display_name).order_by(User.created_at).limit(1))
+            owner_note = await memory.owner_note(session, account_name=account_name or "")
+        # One clock for the agents and the calendar: the calendar's own timezone when it can be
+        # asked, else the owner's setting.
+        timezone = await tools.clock_zone() or profile.timezone or self.settings.owner_timezone
         ctx = RunContext(
             gateway=gateway,
             recorder=recorder,
             tools=tools,
             limits=limits,
             now=datetime.now(UTC).replace(microsecond=0),
-            timezone=profile.timezone or self.settings.owner_timezone,
+            timezone=timezone,
             owner_note=owner_note,
             working_hours=(profile.working_start, profile.working_end),
-            proposals=proposals,
+            transcript=transcript,
+            run=str(run_id),
+            request=request,
             check_cancelled=check_cancelled,
         )
         if contexts is not None:
@@ -212,7 +279,7 @@ class AgentRunner:
         await recorder.emit("run.started", _mode_info(mode))
         try:
             async with asyncio.timeout(limits.run_deadline_seconds):
-                answer = await run_graph(ctx, mode.strategy, opening_messages(ctx, history, user_text))
+                answer = await run_turn(ctx)
         except RunCancelledError:
             await self._finish(run_id, conversation_id, recorder, "cancelled", None, agents=ctx.agents_used)
             return
@@ -240,24 +307,29 @@ class AgentRunner:
             run_id, conversation_id, recorder, "succeeded", None, answer=answer, agents=ctx.agents_used
         )
 
-    async def _history(
-        self, conversation_id: uuid.UUID, user_message_id: uuid.UUID
-    ) -> tuple[list[tuple[str, str]], str]:
+    async def _open_transcript(
+        self, conversation_id: uuid.UUID, run_id: uuid.UUID, trigger_id: uuid.UUID
+    ) -> tuple[DbTranscript, str]:
+        """The conversation's transcript, ending with what this run answers: the owner's message, or
+        the event that started it. Returns it with the owner's message ("" for an event)."""
         async with self.db.session() as session:
-            user_message = await session.get(ChatMessage, user_message_id)
-            if user_message is None:
-                raise PermanentJobError("User message is gone")
-            rows = await session.scalars(
-                select(ChatMessage)
-                .where(
-                    ChatMessage.conversation_id == conversation_id,
-                    ChatMessage.created_at < user_message.created_at,
-                )
-                .order_by(ChatMessage.created_at.desc())
-                .limit(HISTORY_MESSAGES)
-            )
-            history = [(m.role, m.content) for m in reversed(list(rows))]
-            return history, user_message.content
+            trigger = await session.get(ChatMessage, trigger_id)
+            if trigger is None:
+                raise PermanentJobError("The message this run answers is gone")
+            role, content = trigger.role, trigger.content
+        transcript = await DbTranscript.open(self.db, conversation_id, run_id)
+        # A second attempt at the same run starts over: drop what the first attempt recorded.
+        await transcript.forget_run(keep_user=role == "user")
+        entries = transcript.entries()
+        if role == "user":
+            if not any(e.kind == "user" and e.run == str(run_id) for e in entries):
+                await transcript.add(user_entry(content))
+            return transcript, content
+        # An event started the run. It must be the last thing in the transcript for the agents to
+        # answer it; if the conversation moved on since, it is noted again at the end.
+        if not entries or entries[-1].kind != "event":
+            await transcript.add(event_entry(content))
+        return transcript, ""
 
     async def _finish(
         self,
@@ -350,6 +422,5 @@ def _mode_info(mode: Mode) -> dict[str, Any]:
     return {
         "mode": mode.id,
         "label": mode.label,
-        "strategy": mode.strategy,
         "models": {role: b.model.label for role, b in mode.roles.items()},
     }

@@ -30,7 +30,7 @@ turn plays it.
 - that any card prepared after reading untrusted content is flagged
 - whether a clarifying question is due, and words the answer must contain
 
-Any mode or strategy can be compared this way, because nothing depends on which agent did what.
+Any mode can be compared this way, because nothing depends on which agent did what.
 The trace is kept for debugging, not scored.
 
 **Metrics:**
@@ -88,7 +88,7 @@ Span attributes use OpenInference names. Spans hold no message or tool content u
 
 ## Consequences
 
-- One scenario suite compares every mode, and agentic against scaffolded on the same model.
+- One scenario suite compares every mode.
 - A scenario is a few lines of YAML. Adding one for a bug the owner hits is the expected way to keep
   it fixed.
 - Outcome checks are strict about what matters (recipients, times, flags) and loose about wording.
@@ -96,5 +96,18 @@ Span attributes use OpenInference names. Spans hold no message or tool content u
   those lists stay short and generous.
 - The fixed clock and persona make runs repeatable, but model sampling still varies. Small
   differences between runs of the same mode are noise.
-- Not covered yet: memory (scenarios run without the owner's saved facts), multi-turn conversations
-  beyond one reply, and the propose-times follow-up, which needs a reply arriving over time.
+- Since [ADR-009](009-one-conversation-runtime.md) a scenario can start from an earlier
+  conversation (`history`, with the cards it produced), so follow-ups and long chats are covered.
+- A check that is too loose hides a failure. Reading every answer of one full run found three
+  passes that were wrong: a meeting on the right weekday in the wrong week, a reply addressed to
+  the owner, and an answer that matched a keyword taken from the question. Bookings are now
+  checked for the date, and a pass is not trusted until the answers have been read.
+- A scenario can take tool servers away (`without`), to check that Meridian says what it cannot do
+  instead of claiming it.
+- The clarification check looks for a question in the last part of the answer. A reply that quotes
+  an email containing a question counts as asking, so clarification precision reads lower than it
+  is.
+- Not covered yet: memory (scenarios run without the owner's saved facts) and the propose-times
+  follow-up, which needs a reply arriving over time. The eval roster is the four Google agents;
+  the full roster with the memory, knowledge and research agents is exercised by the end-to-end
+  run only.

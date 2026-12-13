@@ -19,7 +19,7 @@ export type TimelineEntry = {
 
 export type RunPhase = "connecting" | "running" | "succeeded" | "failed" | "cancelled";
 
-export type RunModeInfo = { mode: string; label: string; strategy: string; models: Record<string, string> };
+export type RunModeInfo = { mode: string; label: string; models: Record<string, string> };
 
 export type RunState = {
   phase: RunPhase;
@@ -44,6 +44,7 @@ export const RUN_EVENT_TYPES = [
   "agent.finished",
   "agent.note",
   "proposal.created",
+  "proposal.updated",
   "message.completed",
   "run.finished",
   "run.failed",
@@ -134,6 +135,15 @@ export function applyRunEvent(state: RunState, type: string, data: Data): RunSta
       const proposal = data as unknown as Proposal;
       if (!proposal.id || state.proposals.some((p) => p.id === proposal.id)) return state;
       return { ...state, proposals: [...state.proposals, proposal] };
+    }
+    case "proposal.updated": {
+      // A card changed during the run (an agent replaced it with a newer version).
+      const updated = data as unknown as Proposal;
+      if (!updated.id) return state;
+      return {
+        ...state,
+        proposals: state.proposals.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)),
+      };
     }
     case "message.completed":
       return {

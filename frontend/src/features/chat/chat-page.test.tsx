@@ -36,7 +36,6 @@ const MODES: ModesResponse = {
       group: "Claude",
       description: "Everyday use",
       paid: true,
-      strategy: "agentic",
       available: false,
       unavailable_reason: "Set ANTHROPIC_API_KEY to use this mode.",
       models: { orchestrator: "Claude Sonnet 5.5", specialist: "Claude Haiku 5.5" },
@@ -47,7 +46,6 @@ const MODES: ModesResponse = {
       group: "Open source",
       description: "Free and private",
       paid: false,
-      strategy: "scaffolded",
       available: true,
       unavailable_reason: null,
       models: { orchestrator: "Qwen3 1.7B", specialist: "Qwen3 1.7B" },
@@ -130,7 +128,6 @@ describe("ConversationPage", () => {
       stream?.emit("run.started", {
         mode: "open-local",
         label: "Open (local)",
-        strategy: "scaffolded",
         models: {},
       });
       stream?.emit("agent.started", { agent: "calendar", goal: "Events on 2026-12-12", call_id: "a" });

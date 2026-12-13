@@ -120,9 +120,14 @@ def check(
     return flags
 
 
+# The verdict comes first (also when a model server sorts the fields by name) and decides: a
+# reviewer that only had a list to fill wrote a note on a card that was fine ("The time has been
+# updated to 6pm as requested"), and the owner saw it as a warning.
+FINE = "does_what_was_asked"
 REVIEW_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        FINE: {"type": "boolean"},
         "flags": {
             "type": "array",
             "items": {
@@ -134,9 +139,9 @@ REVIEW_SCHEMA: dict[str, Any] = {
                 "required": ["level", "text"],
                 "additionalProperties": False,
             },
-        }
+        },
     },
-    "required": ["flags"],
+    "required": [FINE, "flags"],
     "additionalProperties": False,
 }
 
@@ -158,14 +163,22 @@ async def model_review(
     title: str,
     args: dict[str, Any],
     found: list[ReviewFlag],
+    beside: Iterable[str] = (),
 ) -> list[ReviewFlag]:
-    """Ask the reviewer model for problems the code checks can't see. Never raises."""
+    """Ask the reviewer model for problems the code checks can't see. Never raises.
+
+    ``beside``: the titles of the other cards waiting in the conversation. One request is often
+    spread over several cards (an email each to three people), and a reviewer shown one of them
+    alone reported that the other two people were missing.
+    """
     already = "\n".join(f"- {f.text}" for f in found) or "- none"
+    others = "\n".join(f"- {t}" for t in beside)
     task = (
         f"Current time: {now}\n\nThe owner asked:\n{request or '(not available)'}\n\n"
         f"What Meridian knows about the owner:\n{owner_note or '(nothing)'}\n\n"
         f"Proposed {kind}: {title}\n{json.dumps(_for_review(args), ensure_ascii=False, indent=1)}\n\n"
-        f"Already flagged by code checks (don't repeat):\n{already}"
+        + (f"Other cards already waiting for the owner beside this one:\n{others}\n\n" if others else "")
+        + f"Already flagged by code checks (don't repeat):\n{already}"
     )
     try:
         response = await call(
@@ -177,7 +190,8 @@ async def model_review(
                 max_tokens=600,
             )
         )
-        raw = json.loads(response.text).get("flags", [])
+        answer = json.loads(response.text)
+        raw = [] if answer.get(FINE) is True else answer.get("flags", [])
         flags = [ReviewFlag(level=f["level"], text=str(f["text"])[:300], by="reviewer") for f in raw]
     except (json.JSONDecodeError, ValidationError, KeyError, TypeError, AttributeError):
         return [

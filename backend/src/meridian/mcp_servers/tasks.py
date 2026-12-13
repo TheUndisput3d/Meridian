@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
+from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -15,6 +16,7 @@ from meridian.mcp_servers.common import (
     PRIVATE_WRITE,
     READ_ONLY,
     GoogleSource,
+    LocalDayOrBlank,
     google_errors,
 )
 
@@ -28,12 +30,37 @@ class TaskListsResult(BaseModel):
     task_lists: list[TaskList]
 
 
+class TaskView(BaseModel):
+    """A task as a model reads it. The state is a word, not a flag: a small model read
+    ``"completed": false`` as "completed"."""
+
+    id: str
+    list_id: str
+    title: str
+    notes: str = ""
+    due: date | None = None
+    status: Literal["open", "done"]
+    done_at: datetime | None = None
+
+    @classmethod
+    def of(cls, task: Task) -> TaskView:
+        return cls(
+            id=task.id,
+            list_id=task.list_id,
+            title=task.title,
+            notes=task.notes,
+            due=task.due,
+            status="done" if task.completed else "open",
+            done_at=task.completed_at,
+        )
+
+
 class TasksResult(BaseModel):
-    tasks: list[Task]
+    tasks: list[TaskView]
 
 
 class TaskResult(BaseModel):
-    task: Task
+    task: TaskView
 
 
 def build_tasks_server(google: GoogleSource, approvals: ApprovalVerifier | None = None) -> MCPServer:
@@ -53,9 +80,13 @@ def build_tasks_server(google: GoogleSource, approvals: ApprovalVerifier | None 
 
     @server.tool(annotations=READ_ONLY)
     async def list_tasks(
-        list_id: str = "", include_completed: bool = False, due_after: str = "", due_before: str = ""
+        list_id: str = "",
+        include_completed: bool = False,
+        due_after: LocalDayOrBlank = "",
+        due_before: LocalDayOrBlank = "",
     ) -> TasksResult:
-        """Tasks sorted by due date. Leave list_id empty to see every list.
+        """Tasks sorted by due date, each with its status: "open" (still to do) or "done". Leave list_id
+        empty to see every list. Done tasks are left out unless include_completed is true.
 
         due_after / due_before: optional ISO dates (inclusive) to keep only tasks due in that window,
         e.g. due_after="2026-12-07", due_before="2026-12-13" for one week. Tasks without a due date are
@@ -77,10 +108,12 @@ def build_tasks_server(google: GoogleSource, approvals: ApprovalVerifier | None 
                 and (after is None or t.due >= after)
                 and (before is None or t.due <= before)
             ]
-        return TasksResult(tasks=tasks)
+        return TasksResult(tasks=[TaskView.of(t) for t in tasks])
 
     @server.tool(annotations=PRIVATE_WRITE)
-    async def create_task(title: str, notes: str = "", due: str = "", list_id: str = "") -> TaskResult:
+    async def create_task(
+        title: str, notes: str = "", due: LocalDayOrBlank = "", list_id: str = ""
+    ) -> TaskResult:
         """Add a task for the owner. due: optional ISO date like 2026-12-12. list_id: empty for the
         owner's first (default) list. The owner can undo it from the activity log."""
         title = title.strip()
@@ -100,15 +133,16 @@ def build_tasks_server(google: GoogleSource, approvals: ApprovalVerifier | None 
             task = await client.create_task(
                 NewTask(list_id=list_id, title=title[:1024], notes=notes, due=due_date)
             )
-        return TaskResult(task=task)
+        return TaskResult(task=TaskView.of(task))
 
     @server.tool(annotations=PRIVATE_WRITE)
     async def complete_task(task_id: str, list_id: str, completed: bool = True) -> TaskResult:
-        """Mark a task done (or not done again with completed=false). Ids come from list_tasks."""
+        """Tick a task off: its status becomes "done" (or "open" again with completed=false). Ids come
+        from list_tasks."""
         async with google_errors():
             client = await google()
             task = await client.set_task_completed(list_id, task_id, completed)
-        return TaskResult(task=task)
+        return TaskResult(task=TaskView.of(task))
 
     @server.tool(annotations=PRIVATE_DESTRUCTIVE)
     async def delete_task(task_id: str, list_id: str, approval_token: str = "") -> DeleteResult:

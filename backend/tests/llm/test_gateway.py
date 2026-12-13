@@ -119,7 +119,7 @@ async def test_model_extra_body_is_attached_to_requests() -> None:
         catalog, catalog.mode("open-local"), env={}, allow_paid=False, adapters={"ollama": fake}
     )
     await gateway.complete("orchestrator", req())
-    assert fake.requests[0].extra_body == {"reasoning_effort": "none"}
+    assert fake.requests[0].extra_body == {"reasoning_effort": "none", "temperature": 0.2, "top_p": 0.8}
     assert fake.requests[0].system == "s"
 
 
@@ -160,7 +160,7 @@ async def test_a_failing_gpu_host_fails_over_to_the_cpu_model() -> None:
     response = await gateway.complete("specialist", req())
     assert response.text == "from the CPU"
     assert cpu.requests[0].model == "qwen3:1.7b"  # the CPU host's name for it
-    assert cpu.requests[0].extra_body == {"reasoning_effort": "none"}
+    assert cpu.requests[0].extra_body == {"reasoning_effort": "none", "temperature": 0.2, "top_p": 0.8}
     assert response.served_by == "qwen3:1.7b-cpu"
     assert gateway.label_for("specialist", response) == "Qwen3 1.7B (CPU)"
     assert [(r.model, r.provider, r.ok) for r in records] == [

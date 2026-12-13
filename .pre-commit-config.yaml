@@ -5,6 +5,7 @@ repos:
     hooks:
       - id: check-added-large-files
         args: [--maxkb=800]
+        exclude: ^docs/demo/  # the README's demo video and its preview
       - id: check-merge-conflict
       - id: check-yaml
       - id: end-of-file-fixer

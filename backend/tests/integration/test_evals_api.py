@@ -11,7 +11,6 @@ pytestmark = pytest.mark.integration
 RUN = {
     "mode": "open-local",
     "mode_label": "Open (local)",
-    "strategy": "scaffolded",
     "models": "Qwen3 4B",
     "started": "2026-12-11T10:00:00+00:00",
     "finished": "2026-12-11T10:40:00+00:00",

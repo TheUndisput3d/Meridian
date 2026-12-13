@@ -33,7 +33,6 @@ class ModeOut(BaseModel):
     group: str
     description: str
     paid: bool
-    strategy: Literal["agentic", "scaffolded"]
     available: bool
     unavailable_reason: str | None
     models: dict[str, str]
@@ -54,7 +53,9 @@ class ConversationOut(BaseModel):
 
 class MessageOut(BaseModel):
     id: uuid.UUID
-    role: Literal["user", "assistant"]
+    # "event": something that happened outside a turn and that the assistant then answers (an
+    # approved action failed). The app shows it as a line between messages, not as a bubble.
+    role: Literal["user", "assistant", "event"]
     content: str
     run_id: uuid.UUID | None
     meta: dict[str, Any]
@@ -127,7 +128,6 @@ async def list_modes(_: CurrentUser, settings: AppSettings, db: DbSession) -> Mo
             group=s.mode.group,
             description=s.mode.description,
             paid=s.mode.paid,
-            strategy=s.mode.strategy,
             available=s.available,
             unavailable_reason=s.reason,
             models={role: b.model.label for role, b in s.mode.roles.items()},

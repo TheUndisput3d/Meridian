@@ -50,7 +50,7 @@ export type Task = {
   title: string;
   notes?: string;
   due?: string | null;
-  completed?: boolean;
+  status?: "open" | "done";
 };
 
 export type TasksResult = { tasks: Task[] };

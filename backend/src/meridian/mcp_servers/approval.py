@@ -79,11 +79,20 @@ class ApprovalVerifier:
         if not self._key:
             raise ToolError("Actions are disabled: APPROVAL_SIGNING_KEY is not configured on the MCP hub.")
         token = arguments.get(TOKEN_ARGUMENT) or ""
-        payload = verify(token, self._key, purpose=PURPOSE) if token else None
-        if payload is None:
+        if not token:
             raise ToolError(
                 "This action needs the owner's approval. Propose it and let the owner confirm it; "
                 "do not call this tool directly."
+            )
+        payload = verify(token, self._key, purpose=PURPOSE)
+        if payload is None:
+            # The owner did approve, and the approval did not verify here. Said as what it is:
+            # reported as a missing approval, it led the assistant to prepare the same card again.
+            raise ToolError(
+                "The owner's approval could not be verified, so nothing was carried out. The approval "
+                "has expired, or Meridian's tool server and app do not share the same approval key "
+                "(APPROVAL_SIGNING_KEY). This is a fault in Meridian's setup, not in the email or "
+                "event; approving the same card again will fail the same way until it is fixed."
             )
         if payload.get("srv") != server or payload.get("tool") != tool:
             raise ToolError("The approval was given for a different action.")

@@ -60,7 +60,7 @@ async def test_open_local_run_streams_and_stores_the_answer(authed_client, clean
     assert assistant["content"] == "You have a clear day."
     assert assistant["meta"]["usage"]["input_tokens"] == 300
     assert assistant["meta"]["usage"]["cost_usd"] == "0.000000"
-    assert assistant["meta"]["agents"]["orchestrator"]["model"] == "Qwen3 4B Instruct"
+    assert assistant["meta"]["agents"]["router"]["model"] == "Qwen3 4B Instruct"
     assert detail["active_run"] is None
 
     stream = await authed_client.get(f"/api/runs/{run_id}/events")
@@ -139,8 +139,11 @@ async def test_follow_up_messages_include_the_conversation_history(authed_client
     await worker.run_once()
     await authed_client.post(f"/api/conversations/{conversation_id}/messages", json={"content": "Who am I?"})
     await worker.run_once()
-    sent = fake.requests[1].messages
-    assert [(m.role, m.text) for m in sent[:2]] == [
-        ("user", "My name is Sam."),
-        ("assistant", "Nice to meet you, Sam."),
-    ]
+    first, reply, second = fake.requests[1].messages
+    # The earlier turn, stamped with when it was sent, then its reply, then the new message.
+    assert first.role == "user"
+    assert first.text.startswith("[Sent ")
+    assert first.text.endswith("\nMy name is Sam.")
+    assert (reply.role, reply.text) == ("assistant", "Nice to meet you, Sam.")
+    assert second.text.startswith("[Sent ")
+    assert "\nWho am I?\n\n[Date and time]" in second.text

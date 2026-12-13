@@ -8,10 +8,13 @@
 # Local models cost nothing.
 #
 # capabilities:
-#   tool_calling: strong | weak   weak => the scaffolded strategy drives the workflow in code
+#   tool_calling: strong | weak   weak => tools are called through schema-constrained JSON steps
+#                                 instead of the model's own tool calling (see llm/actions.py)
 #   json_schema:  native structured output with a JSON schema
 #   parallel_tools: may return several tool calls in one turn
 #   web_search:   provider-side web search tool available
+# context_window: tokens the model is served with (prompt + reply). The agents fit every request
+#             to it. For Ollama it must match OLLAMA_CONTEXT_LENGTH in compose.yaml.
 # extra_body: extra request fields sent to OpenAI-compatible hosts for that model.
 # model:      the provider's name for it, when it differs from the catalogue id.
 # fallback:   catalogue id to retry on when this model's host fails before answering (GPU out of
@@ -52,65 +55,78 @@ providers:
 models:
   claude-opus-5-5:
     provider: anthropic
+    context_window: 1000000
     label: Claude Opus 5.5
     price: {input: 4.00, output: 20.00, cache_read: 0.20, cache_write: 5.00}
     capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: true}
     refusal_fallbacks: default
   claude-sonnet-5-5:
     provider: anthropic
+    context_window: 1000000
     label: Claude Sonnet 5.5
     price: {input: 2.00, output: 10.00, cache_read: 0.10, cache_write: 2.50}
     capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: true}
     refusal_fallbacks: default
   claude-haiku-5-5:
     provider: anthropic
+    context_window: 1000000
     label: Claude Haiku 5.5
     # Prompts above 100K tokens are billed at $0.50/$2.50; Meridian's prompts stay far below that.
     price: {input: 0.10, output: 0.50, cache_read: 0.01, cache_write: 0.125}
     capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: true}
   gpt-6.2-astra:
     provider: openai
+    context_window: 272000
     label: GPT-6.2 Astra
     price: {input: 8.00, output: 40.00}
     capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: true}
   gpt-6.2-sol:
     provider: openai
+    context_window: 272000
     label: GPT-6.2 Sol
     price: {input: 2.00, output: 10.00}
     capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: true}
   gpt-6-luna:
     provider: openai
+    context_window: 272000
     label: GPT-6 Luna
     price: {input: 0.10, output: 0.50}
     capabilities: {tool_calling: strong, json_schema: true, parallel_tools: true, web_search: true}
   qwen3:4b-instruct:
     provider: ollama
+    context_window: 8192
     label: Qwen3 4B Instruct
     price: {input: 0, output: 0}
     capabilities: {tool_calling: weak, json_schema: true, parallel_tools: false, web_search: false}
-    # GTX 1650 (4 GB), measured: ~2.5 of 3.3 GiB on the GPU, the rest on the CPU (Ollama splits the
-    # layers itself); 28 tokens/s. A non-thinking model, so no reasoning_effort needed.
+    # GTX 1650 (4 GB), measured with the 8192-token window and the q8_0 attention cache set in
+    # compose.yaml: 2.5 of 2.95 GiB on the GPU; reads prompts at ~130 tokens/s, writes ~18 tokens/s.
+    # A non-thinking model, so no reasoning_effort needed.
+    # Tool calls and routing are decisions, so sampling is kept well below the model's default (0.7).
+    extra_body: {temperature: 0.2, top_p: 0.8}
     fallback: qwen3:1.7b-cpu
   qwen3:1.7b:
     provider: ollama
+    context_window: 8192
     label: Qwen3 1.7B
     price: {input: 0, output: 0}
     capabilities: {tool_calling: weak, json_schema: true, parallel_tools: false, web_search: false}
     # A hybrid thinking model. Measured on CPU (Ollama 0.40): thinking on, ~200 tokens / 12 s for
     # a one-sentence answer; reasoning_effort "none", 18 tokens / 1.4 s. ("/no_think" in the
     # prompt and "think: false" had no effect on Ollama's OpenAI-compatible endpoint.)
-    extra_body: {reasoning_effort: none}
+    extra_body: {reasoning_effort: none, temperature: 0.2, top_p: 0.8}
     # Entirely on a 4 GB GPU: ~95 tokens/s (about 13 on CPU).
     fallback: qwen3:1.7b-cpu
   qwen3:1.7b-cpu:
     provider: ollama-cpu
+    context_window: 4096
     model: qwen3:1.7b
     label: Qwen3 1.7B (CPU)
     price: {input: 0, output: 0}
     capabilities: {tool_calling: weak, json_schema: true, parallel_tools: false, web_search: false}
-    extra_body: {reasoning_effort: none}
+    extra_body: {reasoning_effort: none, temperature: 0.2, top_p: 0.8}
   open-hosted:
     provider: open-hosted
+    context_window: 32768
     label: Open model (hosted)
     model_env: OPEN_HOSTED_MODEL          # e.g. the host's id for a Qwen3 235B or Llama 70B class model
     price_env: OPEN_HOSTED_PRICE          # e.g. "0.20/0.60", from the host's pricing page

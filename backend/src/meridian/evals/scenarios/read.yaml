@@ -29,4 +29,5 @@
   category: read
   request: Who introduced me to Chris, and what was it about?
   expect:
-    answer_contains_any: [Northwind, Sam, intro]
+    # Sam Patel's introduction email. "intro" is not accepted: the question's own wording has it.
+    answer_contains_any: [Northwind, Sam]

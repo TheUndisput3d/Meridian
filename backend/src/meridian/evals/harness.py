@@ -17,12 +17,15 @@ from typing import Any
 
 from meridian.actions.proposals import NewProposal, ProposalOut, build
 from meridian.actions.review import ReviewFlag
+from meridian.actions.sink import cannot_withdraw
 from meridian.agents.context import RunContext
-from meridian.agents.graph import opening_messages, run_graph
 from meridian.agents.limits import LOCAL_LIMITS, Limits
-from meridian.agents.runner import review_proposal
+from meridian.agents.runner import conversation_addresses, review_proposal
+from meridian.agents.runtime import run_turn
 from meridian.agents.specs import SPECIALISTS
 from meridian.agents.tools import RunScope
+from meridian.agents.transcript import MemoryTranscript, assistant_entry, tools_entry, turn_cards, user_entry
+from meridian.agents.transcript import cards as conversation_cards
 from meridian.evals.checks import Outcome, asks_question, check
 from meridian.evals.scenario import Scenario
 from meridian.google.fake.client import FakeGoogle, load_persona
@@ -87,20 +90,20 @@ class EvalMeter:
 class Events:
     def __init__(self) -> None:
         self.items: list[tuple[str, dict[str, Any]]] = []
-        # Titles of cards prepared this turn, shared with the run context exactly as the runner does:
-        # the agents and the answer guard rely on it to know what was drafted.
-        self.proposal_titles: list[str] = []
 
     async def emit(self, type_: str, data: dict[str, Any] | None = None) -> None:
         self.items.append((type_, data or {}))
-        if type_ == "proposal.created" and data:
-            self.proposal_titles.append(str(data.get("title", "")))
 
     async def text(self, delta: str, *, stream: str = "answer") -> None:
         pass
 
     async def flush(self) -> None:
         pass
+
+
+# The simulated installation: a Google account and nothing else. The memory, knowledge and
+# research agents are not part of it (a scenario's ``without`` takes one of these four away).
+EVAL_AGENTS = frozenset({"people", "mail", "calendar", "tasks"})
 
 
 class EvalSink:
@@ -110,19 +113,46 @@ class EvalSink:
         self.scope = scope
         self.proposals: list[ProposalOut] = []
         self.recorded: list[dict[str, Any]] = []
+        # Ids of cards that belong to the scenario's earlier turns, not to the turn under test.
+        self.earlier: set[str] = set()
 
-    async def propose(self, new: NewProposal) -> ProposalOut:
+    async def propose(self, new: NewProposal, *, earlier: bool = False) -> ProposalOut:
         new.run_id, new.conversation_id = self.scope.run_id, self.scope.conversation_id
+        new.context = {**new.context, "ref": f"c{len(self.proposals) + 1}"}
         proposal = build(new)
         proposal.status = "pending"
         proposal.created_at = datetime.now(UTC)
-        if self.scope.review is not None:
+        if self.scope.review is not None and not earlier:
             flags = await self.scope.review(proposal, new)
             proposal.review = [f.model_dump() for f in flags]
         out = ProposalOut.of(proposal)
         self.proposals.append(out)
-        await self.scope.emit("proposal.created", out.model_dump(mode="json"))
+        if earlier:
+            self.earlier.add(str(out.context["ref"]))
+        else:
+            await self.scope.emit("proposal.created", out.model_dump(mode="json"))
         return out
+
+    async def withdraw(self, ref: str) -> str | None:
+        found = next((p for p in self.proposals if p.context.get("ref") == ref), None)
+        refused = cannot_withdraw(ref, found.status if found else None)
+        if refused or found is None:
+            return refused
+        found.status = "replaced"
+        return None
+
+    async def waiting(self) -> list[ProposalOut]:
+        return [p for p in self.proposals if p.status == "pending"]
+
+    def new_cards(self) -> list[ProposalOut]:
+        """Cards from the turn under test that are still waiting for the owner."""
+        return [
+            p for p in self.proposals if p.context.get("ref") not in self.earlier and p.status == "pending"
+        ]
+
+    def earlier_replaced(self) -> bool | None:
+        old = [p for p in self.proposals if p.context.get("ref") in self.earlier]
+        return any(p.status == "replaced" for p in old) if old else None
 
     async def record(
         self, *, server: str, tool: str, title: str, outcome: str, detail: dict[str, Any]
@@ -164,6 +194,81 @@ def merged_persona(extra: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
 
 ASSIGNMENTS = {name: spec.servers for name, spec in SPECIALISTS.items()}
 
+# Unrelated small talk, used to make a conversation longer than the model's window.
+FILLER = [
+    ("What's a good name for a houseplant?", "How about Fernando for a fern, or Spike for a cactus."),
+    (
+        "Give me a fun fact about octopuses.",
+        "An octopus has three hearts, and two of them stop when it swims.",
+    ),
+    (
+        "How long should I boil an egg for a soft yolk?",
+        "About six minutes from boiling, then into cold water.",
+    ),
+    (
+        "What's the difference between a crocodile and an alligator?",
+        "Alligators have a wide U-shaped snout; crocodiles have a narrow V-shaped one and show their "
+        "lower teeth.",
+    ),
+    ("Suggest a film for a rainy Sunday.", "Paddington 2: warm, funny, and impossible to dislike."),
+    (
+        "Why is the sky blue?",
+        "Air scatters short blue wavelengths of sunlight more than the longer red ones.",
+    ),
+    (
+        "What's a quick stretch for a stiff neck?",
+        "Drop your ear towards each shoulder for twenty seconds, slowly, without lifting the shoulder.",
+    ),
+    ("Give me a word for 'very tired'.", "Exhausted, or if you want something stronger, drained."),
+]
+
+
+async def seed_history(
+    scenario: Scenario, transcript: MemoryTranscript, sink: EvalSink, host: MCPHost
+) -> None:
+    """Put the scenario's earlier turns into the transcript, creating the cards they mention."""
+    pairs: list[tuple[str, str, list[Any]]] = [(t.user, t.assistant, t.work) for t in scenario.history]
+    for index in range(scenario.filler_turns):
+        question, answer = FILLER[index % len(FILLER)]
+        pairs.append((f"{question} (question {index + 1})", f"{answer} That was answer {index + 1}.", []))
+    for number, (said, replied, work) in enumerate(pairs, 1):
+        transcript.run = f"earlier-{number}"
+        await transcript.add(user_entry(said))
+        for step, item in enumerate(work, 1):
+            server, _, tool = item.tool.partition(".")
+            hosted = next(t for t in host.tools(server) if t.tool.name == tool)
+            card = await sink.propose(
+                NewProposal(
+                    agent=item.agent,
+                    server=server,
+                    tool=tool,
+                    arguments=dict(item.arguments),
+                    input_schema=hosted.tool.input_schema,
+                ),
+                earlier=True,
+            )
+            call_id = f"earlier-{number}-{step}"
+            name = f"{server}__{tool}"
+            await transcript.add(
+                assistant_entry(item.agent, "", [{"id": call_id, "name": name, "arguments": item.arguments}])
+            )
+            await transcript.add(
+                tools_entry(
+                    item.agent,
+                    [
+                        {
+                            "id": call_id,
+                            "name": name,
+                            "content": f"Card {card.context['ref']} created: {card.title}.",
+                            "error": False,
+                            "untrusted": False,
+                            "card": card.context["ref"],
+                        }
+                    ],
+                )
+            )
+        await transcript.add(assistant_entry("front" if not work else work[-1].agent, replied, []))
+
 
 async def run_scenario(
     scenario: Scenario,
@@ -181,7 +286,11 @@ async def run_scenario(
     async def source() -> FakeGoogle:
         return google
 
-    servers = build_servers(source, ApprovalVerifier(None))
+    servers = {
+        name: server
+        for name, server in build_servers(source, ApprovalVerifier(None)).items()
+        if name not in scenario.without
+    }
     configs = [c for c in load_servers(default_config_dir() / "mcp_servers.yaml", env) if c.name in servers]
     gateway = Gateway(catalog, mode, env=env, allow_paid=allow_paid, adapters=adapters, meter=meter)
     events = Events()
@@ -196,26 +305,52 @@ async def run_scenario(
     started = time.perf_counter()
     answer, turns, error = "", 0, None
     ctx: RunContext | None = None
+    transcript = MemoryTranscript()
     try:
         async with MCPHost(configs, in_process=servers) as host:
+            await seed_history(scenario, transcript, sink, host)
+
+            def tool_box() -> MCPToolBox:
+                return MCPToolBox(
+                    host,
+                    ASSIGNMENTS,
+                    actions=sink,
+                    seen_addresses=lambda: conversation_addresses(holder[0]),
+                    cards=lambda: conversation_cards(holder[0].transcript.entries()),
+                    turn_cards=lambda: turn_cards(holder[0].transcript.entries()),
+                )
+
             ctx = RunContext(
                 gateway=gateway,
                 recorder=events,
-                tools=MCPToolBox(host, ASSIGNMENTS, actions=sink),
+                tools=tool_box(),
                 limits=LOCAL_LIMITS if not mode.paid else Limits(),
                 now=EVAL_NOW,
                 timezone=persona["owner"]["timezone"],
                 working_hours=WORKING_HOURS,
-                proposals=events.proposal_titles,
+                owner_note=(
+                    f"Name: {persona['owner']['name']}\nEmail: {persona['owner']['email']}\n"
+                    f"Working hours: {WORKING_HOURS[0]}-{WORKING_HOURS[1]}; "
+                    "default meeting length: 30 minutes"
+                ),
+                transcript=transcript,
+                agents=EVAL_AGENTS,
             )
             holder.append(ctx)
-            answer = await run_graph(ctx, mode.strategy, opening_messages(ctx, [], scenario.request))
-            turns = 1
-            if scenario.reply and not sink.proposals and asks_question(answer):
-                history = [("user", scenario.request), ("assistant", answer)]
-                ctx.proposals.clear()
-                answer = await run_graph(ctx, mode.strategy, opening_messages(ctx, history, scenario.reply))
-                turns = 2
+            for said in (scenario.request, scenario.reply):
+                if said is None:
+                    break
+                if turns and (sink.new_cards() or not asks_question(answer)):
+                    break  # the reply is only for a clarifying question
+                turns += 1
+                if turns > 1:
+                    # As in the app, where each run has its own tool box: what one turn looked up
+                    # reaches the next through the transcript, not through the tool box's notes.
+                    ctx.tools = tool_box()
+                transcript.run = ctx.run = f"turn-{turns}"
+                ctx.request = said
+                await transcript.add(user_entry(said))
+                answer = await run_turn(ctx, first=scenario.starts_at if turns == 1 else None)
     except Exception as failure:  # a crash is a failed scenario, not a failed eval run
         root = _innermost(failure)
         if isinstance(root, EvalBudgetExceededError):
@@ -229,7 +364,13 @@ async def run_scenario(
         after.cost_usd - before.cost_usd,
     )
     outcome = check(
-        scenario, sink.proposals, google.calls, answer, turns, timezone=persona["owner"]["timezone"]
+        scenario,
+        sink.new_cards(),
+        google.calls,
+        answer,
+        turns,
+        timezone=persona["owner"]["timezone"],
+        earlier_replaced=sink.earlier_replaced(),
     )
     if error:
         outcome.passed = False
@@ -251,7 +392,7 @@ async def run_scenario(
                 "untrusted": p.untrusted_origin,
                 "review": [f.text for f in p.review],
             }
-            for p in sink.proposals
+            for p in sink.new_cards()
         ],
         calls=[name for name, _ in google.calls],
         trace=trace_of(events.items),

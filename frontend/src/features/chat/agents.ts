@@ -14,6 +14,9 @@ export type AgentLook = { label: string; icon: LucideIcon; tone: string };
 
 // Each specialist keeps one colour everywhere it appears.
 export const AGENTS: Record<string, AgentLook> = {
+  front: { label: "Meridian", icon: Sparkles, tone: "text-primary bg-primary-soft" },
+  router: { label: "Front desk", icon: Sparkles, tone: "text-primary bg-primary-soft" },
+  // Answers written before the agents shared one conversation were stored under this name.
   orchestrator: { label: "Orchestrator", icon: Sparkles, tone: "text-primary bg-primary-soft" },
   people: { label: "People", icon: Users, tone: "text-pink-500 bg-pink-500/12" },
   mail: { label: "Mail", icon: Mail, tone: "text-sky-500 bg-sky-500/12" },

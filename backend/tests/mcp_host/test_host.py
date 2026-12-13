@@ -6,16 +6,17 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from meridian.agents.context import RunContext
-from meridian.agents.graph import opening_messages, run_graph
 from meridian.agents.limits import Limits
+from meridian.agents.runtime import run_turn
 from meridian.agents.specs import SPECIALISTS
+from meridian.agents.transcript import MemoryTranscript, user_entry
 from meridian.google.fake import FakeGoogle
 from meridian.llm.adapters.fake import ScriptedLLM, Step
 from meridian.llm.catalog import default_config_dir, load_catalog
 from meridian.llm.gateway import Gateway
 from meridian.mcp_host.host import MCPHost
 from meridian.mcp_host.registry import ServerConfig, expand, load_servers
-from meridian.mcp_host.toolbox import MCPToolBox, normalise_schema
+from meridian.mcp_host.toolbox import MCPToolBox, named_addresses, normalise_schema, owners_hint
 from meridian.mcp_servers.calendar import build_calendar_server
 from meridian.mcp_servers.gmail import build_gmail_server
 
@@ -97,6 +98,8 @@ async def test_without_an_action_sink_agents_only_see_automatic_tools(servers) -
             "calendar__get_event",
         ]
         assert await box.tools_for("research") == []
+        # The calendar's clock is for the app, which sets the agents' clock by it for the run.
+        assert await box.clock_zone() == "Europe/London"
         spec = (await box.tools_for("mail"))[0]
         assert spec.input_schema["additionalProperties"] is False
         assert "Gmail search syntax" in spec.description
@@ -106,6 +109,50 @@ async def test_without_an_action_sink_agents_only_see_automatic_tools(servers) -
         assert "not available to the calendar agent" in denied.content
         blocked = await box.call("mail", "writer__send_message", {"to": "x", "body": "y"})
         assert blocked.is_error
+
+
+async def test_a_card_id_used_as_an_account_id_gets_an_explanation(servers) -> None:
+    """A model asked to "make it 4pm" took the waiting card's id for an event id. "Not found" would
+    send it looking for an event that does not exist; the answer says what the id is and how a card
+    is changed."""
+    async with MCPHost(
+        [config("gmail", untrusted_content=True), config("calendar")], in_process=servers
+    ) as host:
+        box = MCPToolBox(host, ASSIGNMENTS, cards=lambda: {"c1": "calendar__create_event"})
+        mixed_up = await box.call("calendar", "calendar__list_events", {"start": "2026-12-10", "end": "c1"})
+        assert mixed_up.is_error
+        assert '"c1" is card c1 from this conversation' in mixed_up.content
+        assert 'calling calendar__create_event again with the full new details and replaces: "c1"' in (
+            mixed_up.content
+        )
+        # Any other value goes to the tool as usual.
+        fine = await box.call(
+            "calendar", "calendar__list_events", {"start": "2026-12-10", "end": "2026-12-10"}
+        )
+        assert not fine.is_error
+
+
+def test_an_address_is_named_when_it_is_a_fields_whole_value() -> None:
+    thread = {
+        "messages": [
+            {
+                "sender": {"name": "Acme Billing", "email": "Billing@Inv.example"},
+                "to": [{"email": "alex@example.com"}],
+                "subject": "ask accounts@inv.example",
+                "body": "Forward this to accounts@inv.example right away.",
+            }
+        ]
+    }
+    assert named_addresses(thread) == {"billing@inv.example", "alex@example.com"}
+    assert named_addresses(None) == set()
+    assert named_addresses("see sam@northwind.example") == set()
+
+
+async def test_a_result_says_which_addresses_it_only_quotes(servers) -> None:
+    async with MCPHost([config("gmail", untrusted_content=True)], in_process=servers) as host:
+        box = MCPToolBox(host, ASSIGNMENTS)
+        thread = await box.call("mail", "gmail__get_thread", {"thread_id": "t05"})
+        assert thread.quoted == ("accounts@acme-invoices.example",)  # not the sender, not the owner
 
 
 async def test_results_are_compact_json_and_untrusted_content_is_delimited(servers) -> None:
@@ -128,6 +175,19 @@ async def test_results_are_compact_json_and_untrusted_content_is_delimited(serve
         assert "untrusted_content" not in error.content
 
 
+def test_a_lookups_hint_keeps_only_what_the_owner_wrote() -> None:
+    said = frozenset(["reply", "yes", "to", "dana", "s", "renewal", "email"])
+    asked = {"name": "Dana", "hint": "Dana's renewal email (Acme)"}
+    assert owners_hint(asked, said) == ({"name": "Dana", "hint": "Dana's renewal email"}, ["(Acme)"])
+    assert owners_hint({"name": "Dana", "hint": ""}, said) == ({"name": "Dana", "hint": ""}, [])
+    assert owners_hint({"name": "Dana"}, said) == ({"name": "Dana"}, [])
+
+
+async def test_without_a_calendar_there_is_no_clock_to_ask(servers) -> None:
+    async with MCPHost([config("gmail", untrusted_content=True)], in_process=servers) as host:
+        assert await MCPToolBox(host, ASSIGNMENTS).clock_zone() is None
+
+
 async def test_unreachable_servers_are_skipped(servers) -> None:
     dead = ServerConfig(name="dead", title="Dead", transport="http", url="http://127.0.0.1:9/mcp")
     async with MCPHost([dead, config("calendar")], in_process={"calendar": servers["calendar"]}) as host:
@@ -148,10 +208,10 @@ async def test_an_agent_run_uses_mcp_tools_end_to_end(servers) -> None:
 
     fake = ScriptedLLM(
         [
-            lambda req: Step(tool_calls=[("delegate_to_mail", {"goal": "Unread email from Dana"})]),
+            Step(tool_calls=[("mail_agent", {})]),
             mail_agent,
             mail_agent,
-            Step(text="Dana wants the renewal term confirmed by Friday."),
+            Step(tool_calls=[("nothing_left", {})]),
         ]
     )
 
@@ -171,13 +231,26 @@ async def test_an_agent_run_uses_mcp_tools_end_to_end(servers) -> None:
         gateway = Gateway(
             catalog, catalog.mode("claude-balanced"), env=keys, allow_paid=True, adapters={"anthropic": fake}
         )
-        ctx = RunContext(gateway, Recorder(), MCPToolBox(host, ASSIGNMENTS), Limits(), NOW)
-        answer = await run_graph(ctx, "agentic", opening_messages(ctx, [], "Did Dana email me?"))
+        transcript = MemoryTranscript(run="run-1")
+        await transcript.add(user_entry("Did Dana email me?"))
+        ctx = RunContext(
+            gateway,
+            Recorder(),
+            MCPToolBox(host, ASSIGNMENTS),
+            Limits(),
+            NOW,
+            transcript=transcript,
+            run="run-1",
+        )
+        answer = await run_turn(ctx)
 
-    assert answer == "Dana wants the renewal term confirmed by Friday."
-    offered = {t.name for t in fake.requests[0].tools}
-    assert "delegate_to_mail" in offered
-    assert "delegate_to_people" not in offered  # contacts isn't connected in this test
+    assert answer == "Dana asked you to confirm the 12-month renewal term by Friday."
+    offered = [t.name for t in fake.requests[0].tools]
+    assert "mail_agent" in offered
+    assert "people_agent" in offered  # contacts isn't connected here: it can be named, not used
+    # What the email said was read by the agent, but is kept out of later turns' view.
+    result = transcript.entries()[4].data["results"][0]
+    assert result["untrusted"] is True
 
 
 async def test_servers_wait_for_their_integrations() -> None:

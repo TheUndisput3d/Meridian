@@ -136,6 +136,12 @@ services:
     environment:
       OLLAMA_KEEP_ALIVE: 30m
       OLLAMA_NUM_PARALLEL: "1"
+      # The context window Meridian plans its prompts for (config/models.yaml: context_window).
+      # Ollama's default is 4096 and it cuts longer prompts without saying so.
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
+      # A lighter attention cache, so the larger window still fits a 4 GB GPU.
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: ${OLLAMA_KV_CACHE_TYPE:-q8_0}
     healthcheck:
       test: ["CMD", "ollama", "list"]
       interval: 10s
